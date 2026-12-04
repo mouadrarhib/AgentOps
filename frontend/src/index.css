@@ -295,6 +295,13 @@ tbody tr:hover { background: #173754; }
 .approval-card dt, .approval-card small { color: var(--text-muted); }
 .approval-card dd { margin: 0; font-weight: 600; }
 .approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ticket-help-choices { display: grid; gap: 10px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #11253c; white-space: normal; }
+.ticket-help-heading { display: grid; gap: 3px; font-size: .875rem; }
+.ticket-help-heading small { color: var(--text-muted); font-size: .8125rem; }
+.ticket-help-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.ticket-help-actions :is(button, a) { min-height: 44px; padding-inline: 12px; border-radius: 8px; font-size: .8125rem; font-weight: 650; }
+.ticket-help-actions a { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); color: var(--text); }
+.ticket-help-actions a:hover { background: #1a3652; border-color: var(--text-muted); }
 .message-copy { height: auto; min-height: 26px; padding: 3px 9px; gap: 5px; border: 1px solid transparent; border-radius: 7px; color: #a9bfdd; font-size: 11px; font-weight: 650; }
 .message-copy:hover { color: var(--primary); background: #1d3b57; border-color: #34587a; }
 .message-copy svg { flex: none; }

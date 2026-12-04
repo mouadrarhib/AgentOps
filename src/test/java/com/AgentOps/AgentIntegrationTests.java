@@ -40,6 +40,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -138,6 +139,71 @@ class AgentIntegrationTests {
         assertEquals("PENDING", mapper.readTree(toolMessage.get("content").asText()).get("data").get("status").asText());
         assertEquals(ToolResultStatus.SUCCESS, audits.findAll().getFirst().getResultStatus());
         assertEquals(owner.user().getId(), audits.findAll().getFirst().getUser().getId());
+    }
+
+    @Test
+    void humanSupportGuidanceIsSentWithoutCreatingATicket() throws Exception {
+        Account customer = account(UserRole.CUSTOMER);
+        Order order = order(customer);
+        long initialTicketCount = tickets.count();
+        String guidance = "A support ticket is how you request human review. Would you like help preparing one?";
+        ticketHelpOffer(order);
+        answer(guidance);
+
+        var response = chat(customer, null, "How can I get human support for my order?", 200);
+        var instructions = INPUTS.getFirst().path("messages").path(0);
+        assertEquals("system", instructions.path("role").asText());
+        assertThat(instructions.path("content").asText(), allOf(
+                containsString("asks for human support"),
+                containsString("staff follow-up"),
+                containsString("call offer_ticket_help"),
+                containsString("[Create a ticket](/tickets/new)"),
+                containsString("point to that ticket instead"),
+                containsString("Only propose creating or updating a ticket when explicitly requested")));
+        assertEquals(guidance, response.path("reply").path("content").asText());
+        assertEquals(order.getId().toString(), response.path("reply").path("ticketHelpOrderId").asText());
+        assertEquals(1, response.path("toolCalls").asInt());
+        assertTrue(response.path("approvals").isEmpty());
+        assertEquals(initialTicketCount, tickets.count());
+        mvc.perform(get("/agent/conversations/" + response.path("conversationId").asLong())
+                        .header("Authorization", bearer(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[1].ticketHelpOrderId").value(order.getId().toString()));
+    }
+
+    @Test
+    void preparesTicketFromOwnedOfferWithoutCallingProviderOrCreatingTicket() throws Exception {
+        Account owner = account(UserRole.CUSTOMER);
+        Account other = account(UserRole.CUSTOMER);
+        Order order = order(owner);
+        ticketHelpOffer(order);
+        answer("Would you like help preparing a support ticket?");
+        var offer = chat(owner, null, "My package never arrived; I need human support", 200);
+        String path = "/agent/conversations/" + offer.path("conversationId").asLong()
+                + "/ticket-offers/" + offer.path("reply").path("id").asLong() + "/draft";
+        long before = tickets.count();
+
+        mvc.perform(post(path).header("Authorization", bearer(other))).andExpect(status().isNotFound());
+        mvc.perform(post(path).param("category", "PAYMENT").header("Authorization", bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.approvals[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.approvals[0].arguments.orderId").value(order.getId().toString()))
+                .andExpect(jsonPath("$.approvals[0].arguments.category").value("DELIVERY"));
+        mvc.perform(post(path).header("Authorization", bearer(owner))).andExpect(status().isConflict());
+        assertEquals(2, INPUTS.size());
+        assertEquals(before, tickets.count());
+    }
+
+    @Test
+    void ticketHelpOfferCannotPointToAnotherCustomersOrder() throws Exception {
+        Account customer = account(UserRole.CUSTOMER);
+        Order privateOrder = order(account(UserRole.CUSTOMER));
+        ticketHelpOffer(privateOrder);
+        answer("Which order do you need help with?");
+
+        var response = chat(customer, null, "I need human support", 200);
+        assertTrue(response.path("reply").path("ticketHelpOrderId").isNull());
+        assertTrue(response.path("approvals").isEmpty());
     }
 
     @Test
@@ -456,6 +522,10 @@ class AgentIntegrationTests {
 
     private String createArguments(Order order) {
         return "{\"orderId\":" + order.getId() + ",\"category\":\"DELIVERY\"}";
+    }
+
+    private void ticketHelpOffer(Order order) {
+        calls(tool("offer-1", "offer_ticket_help", createArguments(order)));
     }
 
     private String approvalId(JsonNode reply) { return reply.get("approvals").get(0).get("id").asText(); }

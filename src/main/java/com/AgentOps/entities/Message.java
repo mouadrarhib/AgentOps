@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import com.AgentOps.entities.enums.MessageRole;
+import com.AgentOps.entities.enums.TicketCategory;
 import java.time.Instant;
 import org.hibernate.annotations.CreationTimestamp;
 
@@ -24,6 +25,13 @@ public class Message extends BaseEntity {
 
     @Column(nullable = false, columnDefinition = "text")
     private String content;
+
+    @Column(name = "ticket_help_order_id", updatable = false)
+    private Long ticketHelpOrderId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ticket_help_category", length = 32, updatable = false)
+    private TicketCategory ticketHelpCategory;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

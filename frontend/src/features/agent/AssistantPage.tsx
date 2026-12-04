@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowRight, ArrowUp, ChatCircleDots, Package, Plus, Sparkle, Ticket } from '@phosphor-icons/react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/motion/button/base'
 import { DataState, PageHeader, Pager } from '../../components/Workspace'
 import { ApprovalCard } from './ApprovalCard'
@@ -37,6 +37,7 @@ export function AssistantPage() {
   const detail = useQuery({ queryKey: ['conversation', conversationId, messagePage], queryFn: () => api.conversation(conversationId!, messagePage), enabled: !!conversationId && !invalidId })
   const messages = detail.data?.messages ?? []
   const lastMessageId = messages.length ? messages[messages.length - 1].id : undefined
+  const latestReplyId = messages.filter(item => item.role === 'ASSISTANT').at(-1)?.id
   useEffect(() => {
     const thread = threadRef.current
     if (thread) thread.scrollTop = thread.scrollHeight
@@ -59,7 +60,8 @@ export function AssistantPage() {
     setShowScrollDown(false)
   }
   const send = useMutation({
-    mutationFn: ({ text }: { text: string; draft?: string }) => api.chat(text, conversationId),
+    mutationFn: (action: { text: string; draft?: string } | { conversationId: number; offerId: number }) =>
+      'text' in action ? api.chat(action.text, conversationId) : api.prepareTicketDraft(action.conversationId, action.offerId),
     onSuccess: response => {
       setPendingMessage('')
       setLastToolActivity({ conversationId: response.conversationId, count: response.toolCalls })
@@ -73,7 +75,7 @@ export function AssistantPage() {
     },
     onError: (_error, action) => {
       setPendingMessage('')
-      if (action.draft !== undefined) setMessage(action.draft)
+      if ('draft' in action && action.draft !== undefined) setMessage(action.draft)
     },
   })
   function sendMessage(text: string, draft?: string) {
@@ -137,6 +139,19 @@ export function AssistantPage() {
                 <span className="message-author">{item.role === 'USER' ? 'You' : 'AgentOps'}<time>{timeLabel(item.createdAt)}</time></span>
                 {item.role === 'USER' ? <p>{item.content}</p> : <>
                   <AssistantMessage content={item.content}/>
+                  {item.ticketHelpOrderId && item.id === latestReplyId && messagePage + 1 === detail.data?.totalPages && !send.isPending &&
+                    <div className="ticket-help-choices" role="group" aria-label="Support ticket options">
+                      <div className="ticket-help-heading">
+                        <strong>Support ticket</strong>
+                        <small>You can review the draft before submitting.</small>
+                      </div>
+                      <div className="ticket-help-actions">
+                        <Button type="button" size="sm" onClick={() => send.mutate({ conversationId, offerId: item.id })}>Prepare a draft</Button>
+                        <Link to={`/tickets/new?orderId=${encodeURIComponent(item.ticketHelpOrderId)}`}>Create it myself</Link>
+                        <Button type="button" size="sm" variant="ghost"
+                          onClick={() => sendMessage('No thanks, I don’t want to open a ticket.')}>Not now</Button>
+                      </div>
+                    </div>}
                   <div className="message-actions"><CopyMessageButton text={item.content}/></div>
                   {detail.data?.approvals?.filter(approval => approval.messageId === item.id).map(approval =>
                     <ApprovalCard key={approval.id} approval={approval} conversationId={conversationId}/>)}
@@ -158,7 +173,8 @@ export function AssistantPage() {
             </ul>
           </div>}
           {send.isPending && <div className="chat-message from-user pending"><span className="message-author">You</span><p>{pendingMessage}</p></div>}
-          {send.isPending && <TypingBubble/>}
+          {send.isPending && (send.variables && 'offerId' in send.variables
+            ? <div role="status" className="tool-count">Preparing your ticket draft…</div> : <TypingBubble/>)}
           {send.error && <div className="chat-error" role="alert"><strong>Could not complete that reply.</strong><p>{errorMessage(send.error)}</p></div>}
         </div>
         {showScrollDown && <button type="button" className="scroll-to-bottom" aria-label="Scroll to latest message" onClick={scrollToLatest}><ArrowDown size={18} weight="bold"/></button>}

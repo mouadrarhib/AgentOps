@@ -1,16 +1,20 @@
 package com.AgentOps.agent;
 
 import com.AgentOps.dto.request.AgentChatRequest;
+import com.AgentOps.dto.request.CreateTicketRequest;
 import com.AgentOps.dto.response.*;
 import com.AgentOps.entities.Conversation;
 import com.AgentOps.entities.Message;
 import com.AgentOps.entities.enums.MessageRole;
+import com.AgentOps.entities.enums.TicketCategory;
 import com.AgentOps.exceptions.ConflictException;
 import com.AgentOps.exceptions.ResourceNotFoundException;
 import com.AgentOps.helpers.UserHelper;
 import com.AgentOps.repositories.ConversationRepository;
 import com.AgentOps.repositories.MessageRepository;
 import com.AgentOps.services.AgentApprovalService;
+import com.AgentOps.services.TicketService;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -21,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,14 +36,19 @@ public class ConversationStore {
     private final UserHelper users;
     private final DeepSeekProperties properties;
     private final AgentApprovalService approvals;
+    private final TicketService tickets;
+    private final ObjectMapper mapper;
 
     public ConversationStore(ConversationRepository conversations, MessageRepository messages,
-                             UserHelper users, DeepSeekProperties properties, AgentApprovalService approvals) {
+                             UserHelper users, DeepSeekProperties properties, AgentApprovalService approvals,
+                             TicketService tickets, ObjectMapper mapper) {
         this.conversations = conversations;
         this.messages = messages;
         this.users = users;
         this.properties = properties;
         this.approvals = approvals;
+        this.tickets = tickets;
+        this.mapper = mapper;
     }
 
     @Transactional
@@ -49,16 +59,13 @@ public class ConversationStore {
             conversation.setUser(users.getUserById(userId));
         } else {
             conversation = ownedForUpdate(request.conversationId(), userId);
-            if (conversation.getProcessingToken() != null && conversation.getProcessingStartedAt() != null
-                    && conversation.getProcessingStartedAt().plusSeconds(properties.turnLeaseSeconds()).isAfter(Instant.now())) {
-                throw new ConflictException("A reply is already being generated for this conversation.");
-            }
+            requireIdle(conversation);
         }
         String token = UUID.randomUUID().toString();
         conversation.setProcessingToken(token);
         conversation.setProcessingStartedAt(Instant.now());
         conversations.saveAndFlush(conversation);
-        save(conversation, MessageRole.USER, request.message());
+        save(conversation, MessageRole.USER, request.message(), null);
         List<Message> recent = new ArrayList<>(messages.findByConversation_Id(conversation.getId(),
                 PageRequest.of(0, properties.contextMessages(), Sort.by(Sort.Direction.DESC, "id"))).getContent());
         List<Map<String, Object>> history = new ArrayList<>();
@@ -83,15 +90,35 @@ public class ConversationStore {
     }
 
     @Transactional
-    public AgentChatResponse finish(Turn turn, String content, int toolCalls, Set<TicketAction> actions) {
+    public AgentChatResponse finish(Turn turn, String content, int toolCalls, Set<TicketAction> actions, CreateTicketRequest ticketHelpOffer) {
         Conversation conversation = ownedForUpdate(turn.conversationId(), turn.userId());
         if (!turn.token().equals(conversation.getProcessingToken())) {
             throw new ConflictException("This conversation turn is no longer active.");
         }
-        Message message = save(conversation, MessageRole.ASSISTANT, content);
+        return publishReply(conversation, content, toolCalls, actions, ticketHelpOffer);
+    }
+
+    @Transactional
+    public AgentChatResponse prepareTicket(Long userId, Long conversationId, Long offerId) {
+        Conversation conversation = ownedForUpdate(conversationId, userId);
+        requireIdle(conversation);
+        Message offer = messages.findFirstByConversation_IdAndRoleOrderByIdDesc(conversationId, MessageRole.ASSISTANT)
+                .filter(message -> message.getId().equals(offerId) && message.getTicketHelpOrderId() != null)
+                .orElseThrow(() -> new ConflictException("That ticket offer is no longer current."));
+        var request = new CreateTicketRequest(offer.getTicketHelpOrderId(),
+                Objects.requireNonNullElse(offer.getTicketHelpCategory(), TicketCategory.OTHER));
+        tickets.checkCreateTicket(request);
+        var action = new TicketAction(TicketAction.Type.CREATE_TICKET, mapper.writeValueAsString(request));
+        save(conversation, MessageRole.USER, "Prepare a support ticket draft.", null);
+        return publishReply(conversation, "Your ticket draft is ready. Review it below before submitting.", 0, Set.of(action), null);
+    }
+
+    private AgentChatResponse publishReply(Conversation conversation, String content, int toolCalls,
+                                           Set<TicketAction> actions, CreateTicketRequest ticketHelpOffer) {
+        Message message = save(conversation, MessageRole.ASSISTANT, content, ticketHelpOffer);
         List<AgentApprovalResponse> published = approvals.publish(message, actions);
         clearTurn(conversation);
-        return new AgentChatResponse(turn.conversationId(), messageResponse(message), toolCalls, published);
+        return new AgentChatResponse(conversation.getId(), messageResponse(message), toolCalls, published);
     }
 
     @Transactional
@@ -119,16 +146,27 @@ public class ConversationStore {
                 approvals.forReplies(userId, pageMessages.stream().map(MessageResponse::getId).toList()));
     }
 
-    private Message save(Conversation conversation, MessageRole role, String content) {
+    private Message save(Conversation conversation, MessageRole role, String content, CreateTicketRequest ticketHelpOffer) {
         Message message = new Message();
         message.setConversation(conversation);
         message.setRole(role);
         message.setContent(content);
+        if (ticketHelpOffer != null) {
+            message.setTicketHelpOrderId(ticketHelpOffer.orderId());
+            message.setTicketHelpCategory(ticketHelpOffer.category());
+        }
         return messages.saveAndFlush(message);
     }
 
     private Conversation ownedForUpdate(Long id, Long userId) {
         return conversations.findForUpdate(id, userId).orElseThrow(() -> new ResourceNotFoundException("Conversation", id));
+    }
+
+    private void requireIdle(Conversation conversation) {
+        if (conversation.getProcessingToken() != null && conversation.getProcessingStartedAt() != null
+                && conversation.getProcessingStartedAt().plusSeconds(properties.turnLeaseSeconds()).isAfter(Instant.now())) {
+            throw new ConflictException("A reply is already being generated for this conversation.");
+        }
     }
 
     private void clearTurn(Conversation conversation) {
@@ -143,7 +181,7 @@ public class ConversationStore {
 
     private MessageResponse messageResponse(Message message) {
         return new MessageResponse(message.getId(), message.getConversation().getId(), message.getRole(),
-                message.getContent(), message.getCreatedAt());
+                message.getContent(), message.getCreatedAt(), Objects.toString(message.getTicketHelpOrderId(), null));
     }
 
     public record Turn(Long conversationId, Long userId, String token, List<Map<String, Object>> history) {

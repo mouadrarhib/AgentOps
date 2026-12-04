@@ -39,6 +39,7 @@ export type Message = {
   role: 'USER' | 'ASSISTANT'
   content: string
   createdAt: string
+  ticketHelpOrderId?: string | null
 }
 export type AgentApproval = {
   id: string
@@ -85,6 +86,8 @@ export const api = {
     request<ConversationDetail>(`/agent/conversations/${id}?${params({ page, size })}`),
   chat: (message: string, conversationId?: number) =>
     request<AgentReply>('/agent/chat', { method: 'POST', body: JSON.stringify({ message, ...(conversationId ? { conversationId } : {}) }) }),
+  prepareTicketDraft: (conversationId: number, offerId: number) =>
+    request<AgentReply>(`/agent/conversations/${conversationId}/ticket-offers/${offerId}/draft`, { method: 'POST' }),
   decideApproval: (id: string, decision: 'confirm' | 'reject') =>
     request<AgentApproval>(`/agent/approvals/${encodeURIComponent(id)}/${decision}`, { method: 'POST' }),
 }

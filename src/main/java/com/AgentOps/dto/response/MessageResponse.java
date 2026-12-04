@@ -21,4 +21,6 @@ public class MessageResponse {
     private String content;
 
     private Instant createdAt;
+
+    private String ticketHelpOrderId;
 }

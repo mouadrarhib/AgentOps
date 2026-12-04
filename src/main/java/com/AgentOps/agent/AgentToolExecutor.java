@@ -47,6 +47,8 @@ public class AgentToolExecutor {
         add("list_orders", "List visible orders; page defaults to 0 and size to 20.", paging, List.of());
         add("get_ticket", "Get one ticket visible to the authenticated user.", Map.of("ticketId", id()), List.of("ticketId"));
         add("list_tickets", "List visible tickets with optional filters and pagination.", filters, List.of());
+        add("offer_ticket_help", "Show choices for a known order. Select the ticket category from the conversation; use OTHER if unclear. This does not propose or create a ticket.",
+                Map.of("orderId", id(), "category", enumeration(TicketCategory.values())), List.of("orderId", "category"));
         add("create_ticket", "Propose creating a support ticket for an authorized order. Requires confirmation in the app.",
                 Map.of("orderId", id(), "category", enumeration(TicketCategory.values())), List.of("orderId", "category"));
         add("update_ticket", "Propose updating a ticket. Requires confirmation in the app. SUPPORT/ADMIN only. Use unassign=true to clear assignment.",
@@ -83,6 +85,12 @@ public class AgentToolExecutor {
                         enumeration(arguments, "category", TicketCategory.class), number(arguments, "orderId"),
                         number(arguments, "customerId"), number(arguments, "assignedToId"), bool(arguments, "unassigned"))),
                         page(arguments), size(arguments));
+                case "offer_ticket_help" -> {
+                    var offer = validated(new CreateTicketRequest(number(arguments, "orderId"),
+                            enumeration(arguments, "category", TicketCategory.class)));
+                    tickets.checkCreateTicket(offer);
+                    yield offer;
+                }
                 case "create_ticket" -> {
                     tickets.checkCreateTicket(validated(new CreateTicketRequest(number(arguments, "orderId"),
                             enumeration(arguments, "category", TicketCategory.class))));
@@ -97,11 +105,14 @@ public class AgentToolExecutor {
                 default -> throw new BadRequestException("Unknown tool.");
             };
             TicketAction action = result instanceof TicketAction proposal ? proposal : null;
-            Object toolData = action == null ? result : Map.of("status", "AWAITING_USER_CONFIRMATION");
+            CreateTicketRequest ticketHelpOffer = result instanceof CreateTicketRequest offer ? offer : null;
+            Object toolData = result;
+            if (action != null) { toolData = Map.of("status", "AWAITING_USER_CONFIRMATION"); }
+            if (ticketHelpOffer != null) { toolData = Map.of("status", "TICKET_HELP_CHOICES_READY"); }
             String content = mapper.writeValueAsString(Map.of("data", toolData));
             if (content.length() > 20000) { throw new BadRequestException("Tool result is too large. Request a smaller page."); }
             audits.record(userId, call.name(), summary, ToolResultStatus.SUCCESS);
-            return new ToolResult(content, ToolResultStatus.SUCCESS, action);
+            return new ToolResult(content, ToolResultStatus.SUCCESS, action, ticketHelpOffer);
         } catch (ApiException exception) {
             ToolResultStatus status = exception.getStatus().value() == 403 || exception.getStatus().value() == 404
                     || exception.getStatus().value() == 401 ? ToolResultStatus.DENIED : ToolResultStatus.FAILURE;
@@ -114,7 +125,7 @@ public class AgentToolExecutor {
 
     private ToolResult record(Long userId, String name, String summary, ToolResultStatus status, int code, String message) {
         audits.record(userId, name, summary, status);
-        return new ToolResult(mapper.writeValueAsString(Map.of("error", Map.of("status", code, "message", message))), status, null);
+        return new ToolResult(mapper.writeValueAsString(Map.of("error", Map.of("status", code, "message", message))), status, null, null);
     }
 
     private TicketAction proposal(TicketAction.Type type, JsonNode arguments) {
@@ -165,7 +176,7 @@ public class AgentToolExecutor {
         registry.put(name, new Tool(name, description, parameters, required));
     }
 
-    public record ToolResult(String content, ToolResultStatus status, TicketAction proposal) {
+    public record ToolResult(String content, ToolResultStatus status, TicketAction proposal, CreateTicketRequest ticketHelpOffer) {
     }
     private record Parameter(String type, long min, long max, List<String> values) {
         Map<String, Object> schema() {

@@ -40,12 +40,48 @@ it('sends a chat request and renders the reply as safe Markdown', async () => {
   expect(within(orders).getByRole('cell', { name: 'ORD-ABC' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Raw HTML' })).not.toBeInTheDocument()
   expect(screen.queryByRole('img', { name: 'Remote image' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'Support ticket options' })).not.toBeInTheDocument()
   expect(screen.getByText('1 backend tool call in the last reply')).toBeTruthy()
   await waitFor(() => expect(window.location.pathname).toBe('/assistant/12'))
   const sent = calls.find(call => call.url === '/agent/chat')
   expect(sent?.init?.method).toBe('POST')
   expect(sent?.init?.body).toBe(JSON.stringify({ message: 'Show my recent orders' }))
   expect(new Headers(sent?.init?.headers).get('X-XSRF-TOKEN')).toBe('csrf-test')
+})
+
+it.each([
+  ['Prepare a draft', null],
+  ['Not now', 'No thanks, I don’t want to open a ticket.'],
+])('sends %s as a chat reply to the current ticket offer', async (label, message) => {
+  const offer = { id: 34, conversationId: 12, role: 'ASSISTANT', content: 'Would you like help preparing a ticket?', ticketHelpOrderId: '42' }
+  let messages = [{ ...offer, id: 33 }, offer]
+  const chatRequest = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/auth/me') return json({ id: 4, email: 'member@example.test', role: 'CUSTOMER' })
+    if (url === '/agent/conversations?page=0&size=30') return json({ content: [], page: 0, size: 30, totalElements: 0, totalPages: 0 })
+    if (url === '/agent/conversations/12?page=0&size=100') return json({
+      conversation: { id: 12, userId: 4 }, messages, page: 0, size: 100, totalElements: messages.length, totalPages: 1,
+    })
+    if (url === '/api/auth/csrf') return json({ headerName: 'X-XSRF-TOKEN', token: 'csrf-test' })
+    if (url === '/agent/chat' || url === '/agent/conversations/12/ticket-offers/34/draft') {
+      chatRequest(url, init?.body ? JSON.parse(init.body as string) : undefined)
+      const reply = { ...offer, id: 36, content: 'Understood.', ticketHelpOrderId: '' }
+      messages = [...messages, { ...reply, id: 35, role: 'USER', content: message ?? 'Prepare a support ticket draft.' }, reply]
+      return json({ conversationId: 12, reply, toolCalls: 0, approvals: [] })
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }))
+  window.history.replaceState({}, '', '/assistant/12')
+  render(<App/>)
+
+  const options = await screen.findByRole('group', { name: 'Support ticket options' })
+  expect(within(options).getByRole('link', { name: 'Create it myself' })).toHaveAttribute('href', '/tickets/new?orderId=42')
+  expect(within(options).queryByRole('combobox')).not.toBeInTheDocument()
+  await userEvent.click(within(options).getByRole('button', { name: label }))
+  await screen.findByText('Understood.')
+  if (message) expect(chatRequest).toHaveBeenCalledExactlyOnceWith('/agent/chat', { conversationId: 12, message })
+  else expect(chatRequest).toHaveBeenCalledExactlyOnceWith('/agent/conversations/12/ticket-offers/34/draft', undefined)
+  expect(screen.queryByRole('group', { name: 'Support ticket options' })).not.toBeInTheDocument()
 })
 
 it.each([

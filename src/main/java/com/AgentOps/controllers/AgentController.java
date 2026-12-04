@@ -30,6 +30,11 @@ public class AgentController {
     @PostMapping("/chat")
     public AgentChatResponse chat(@Valid @RequestBody AgentChatRequest request) { return agent.chat(request); }
 
+    @PostMapping("/conversations/{conversationId}/ticket-offers/{offerId}/draft")
+    public AgentChatResponse prepareTicket(@PathVariable @Positive Long conversationId, @PathVariable @Positive Long offerId) {
+        return agent.prepareTicket(conversationId, offerId);
+    }
+
     @PostMapping("/approvals/{id}/confirm")
     public AgentApprovalResponse confirm(@PathVariable UUID id) { return approvals.decide(id, true); }
 

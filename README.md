@@ -161,6 +161,9 @@ On macOS/Linux, use `cp .env.example .env` and `./mvnw spring-boot:run`. The def
 
 Apply [V002__order_references.sql](src/main/resources/db/migration/V002__order_references.sql) to backfill stable order references and generate them for future orders. Customers pick an order by reference when creating a ticket; the ticket API still accepts `orderId`.
 
+Apply [V003__ticket_help_offers.sql](src/main/resources/db/migration/V003__ticket_help_offers.sql) to store follow-up choices when the assistant offers ticket help for a verified order.
+Apply [V004__ticket_help_category.sql](src/main/resources/db/migration/V004__ticket_help_category.sql) to store the assistant’s chosen category with the offer. Offers created before this migration fall back to `OTHER`.
+
 ### Frontend access (CORS)
 
 Local Docker Compose and `.env.example` allow `http://localhost:5173` and the assistant preview at `http://localhost:5174`. For an existing `.env`, add the preview origin to `CORS_ALLOWED_ORIGINS` and recreate the backend container if requests from the preview return 403. For other frontends, set a comma-separated list of exact origins (scheme, host, and port), such as `https://app.example.com`.
