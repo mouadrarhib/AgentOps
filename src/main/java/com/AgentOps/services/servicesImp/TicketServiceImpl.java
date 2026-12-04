@@ -43,13 +43,7 @@ public class TicketServiceImpl implements TicketService {
     @Override
     @Transactional
     public TicketResponse createTicket(CreateTicketRequest request) {
-        Long userId = security.getCurrentUserId();
-        Order order = (isStaff() ? orders.findById(request.orderId())
-                : orders.findByIdAndCustomer_Id(request.orderId(), userId))
-                .orElseThrow(() -> new ResourceNotFoundException("Order", request.orderId()));
-        if (order.getCustomer().getRole() != UserRole.CUSTOMER) {
-            throw new BadRequestException("Tickets must belong to a customer order.");
-        }
+        Order order = orderForTicket(request);
         Ticket ticket = new Ticket();
         ticket.setOrder(order);
         ticket.setCustomer(order.getCustomer());
@@ -57,6 +51,22 @@ public class TicketServiceImpl implements TicketService {
         ticket.setStatus(TicketStatus.OPEN);
         ticket.setPriority(TicketPriority.NORMAL);
         return response(tickets.saveAndFlush(ticket));
+    }
+
+    @Override
+    public void checkCreateTicket(CreateTicketRequest request) {
+        orderForTicket(request);
+    }
+
+    private Order orderForTicket(CreateTicketRequest request) {
+        Long userId = security.getCurrentUserId();
+        Order order = (isStaff() ? orders.findById(request.orderId())
+                : orders.findByIdAndCustomer_Id(request.orderId(), userId))
+                .orElseThrow(() -> new ResourceNotFoundException("Order", request.orderId()));
+        if (order.getCustomer().getRole() != UserRole.CUSTOMER) {
+            throw new BadRequestException("Tickets must belong to a customer order.");
+        }
+        return order;
     }
 
     @Override
@@ -86,22 +96,9 @@ public class TicketServiceImpl implements TicketService {
     @Override
     @Transactional
     public TicketResponse updateTicket(Long ticketId, UpdateTicketRequest request) {
-        requirePositiveId(ticketId);
-        security.getCurrentUserId();
-        if (!isStaff()) {
-            throw new ForbiddenException("Only SUPPORT and ADMIN can update tickets.");
-        }
-        if (!request.isUpdateProvided() || !request.isAssignmentConsistent()) {
-            throw new BadRequestException("Provide at least one update and do not assign and unassign together.");
-        }
+        checkUpdateRequest(ticketId, request);
         Ticket ticket = tickets.findById(ticketId).orElseThrow(() -> new ResourceNotFoundException("Ticket", ticketId));
-        User assignee = null;
-        if (request.assignedToId() != null) {
-            assignee = users.getUserById(request.assignedToId());
-            if (assignee.getRole() != UserRole.SUPPORT && assignee.getRole() != UserRole.ADMIN) {
-                throw new BadRequestException("Tickets can only be assigned to SUPPORT or ADMIN accounts.");
-            }
-        }
+        User assignee = assigneeFor(request);
         if (request.status() != null) {
             ticket.setStatus(request.status());
         }
@@ -112,6 +109,35 @@ public class TicketServiceImpl implements TicketService {
             ticket.setAssignedTo(assignee);
         }
         return response(tickets.saveAndFlush(ticket));
+    }
+
+    @Override
+    public void checkUpdateTicket(Long ticketId, UpdateTicketRequest request) {
+        checkUpdateRequest(ticketId, request);
+        if (!tickets.existsById(ticketId)) {
+            throw new ResourceNotFoundException("Ticket", ticketId);
+        }
+        assigneeFor(request);
+    }
+
+    private void checkUpdateRequest(Long ticketId, UpdateTicketRequest request) {
+        requirePositiveId(ticketId);
+        security.getCurrentUserId();
+        if (!isStaff()) {
+            throw new ForbiddenException("Only SUPPORT and ADMIN can update tickets.");
+        }
+        if (!request.isUpdateProvided() || !request.isAssignmentConsistent()) {
+            throw new BadRequestException("Provide at least one update and do not assign and unassign together.");
+        }
+    }
+
+    private User assigneeFor(UpdateTicketRequest request) {
+        if (request.assignedToId() == null) { return null; }
+        User assignee = users.getUserById(request.assignedToId());
+        if (assignee.getRole() != UserRole.SUPPORT && assignee.getRole() != UserRole.ADMIN) {
+            throw new BadRequestException("Tickets can only be assigned to SUPPORT or ADMIN accounts.");
+        }
+        return assignee;
     }
 
     private boolean isStaff() {

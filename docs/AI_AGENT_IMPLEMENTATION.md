@@ -13,8 +13,9 @@ The application now supports:
 - Persisting user messages and completed assistant replies in PostgreSQL.
 - Listing the authenticated user's conversations.
 - Reading an owned conversation with paginated messages.
-- Executing allowlisted order and ticket tools through existing business services.
-- Recording successful, failed, and denied tool executions in `tool_audit`.
+- Executing allowlisted reads and preparing validated ticket write proposals through existing business services.
+- Persisting ticket approvals and accepting explicit confirmation or rejection from the conversation owner.
+- Recording successful, failed, and denied tool calls in `tool_audit`.
 
 The implementation uses the existing Spring Boot stack, Java's `HttpClient`, and
 Jackson. No additional AI SDK or Maven dependency was added.
@@ -35,18 +36,23 @@ flowchart TD
     Business --> BusinessDB[(Orders and tickets)]
     Executor --> Audit[ToolAuditService]
     Audit --> AuditDB[(Tool audit)]
+    Store --> Approvals[AgentApprovalService]
+    Controller -->|Confirm or reject| Approvals
+    Approvals --> ApprovalDB[(Agent approvals)]
+    Approvals -->|Confirm only| Business
 ```
 
 | Component | Responsibility |
 | --- | --- |
-| `AgentController` | Expose the three REST endpoints, validate input, and declare bearer authentication in OpenAPI. |
+| `AgentController` | Expose chat, conversation history, and approval decisions. |
 | `AgentService` | Define chat, conversation listing, and conversation detail operations. |
 | `AgentServiceImpl` | Coordinate authentication, history, provider requests, tool execution, budgets, and final reply persistence. |
 | `DeepSeekProperties` | Bind and validate environment-backed provider settings and execution limits. |
 | `DeepSeekClient` | Send HTTP requests, parse assistant/tool responses, and translate provider failures into safe API exceptions. |
-| `ConversationStore` | Own short database transactions for conversation claims, history, replies, and claim release. |
-| `AgentToolExecutor` | Define the tool catalog, validate model arguments, call business services, and report tool outcomes. |
-| `ToolAuditService` | Persist each actual tool execution's actor, name, argument summary, and status. |
+| `ConversationStore` | Own short database transactions for conversation claims, history, completed replies, and proposal publication. |
+| `AgentToolExecutor` | Define the tool catalog, validate arguments, execute reads, and stage ticket proposals. |
+| `AgentApprovalService` | Publish and retrieve structured proposals, serialize decisions by approval ID, and execute confirmed changes through `TicketService`. |
+| `ToolAuditService` | Persist tool call actors, names, argument summaries, and statuses. |
 | `AiProviderException` | Represent client-safe provider failures using the existing `ApiException` and `ProblemDetail` handling. |
 
 Repository methods use Spring Data derived queries and `@Query`. No JPA
@@ -54,8 +60,8 @@ Specification classes or custom repository implementation classes were introduce
 
 ## 3. REST API contracts
 
-Every endpoint requires `Authorization: Bearer <accessToken>`. The existing JWT
-security chain validates the token and authentication session.
+Every endpoint requires authentication. Use `Authorization: Bearer <accessToken>`
+or the existing access cookie. Cookie-authenticated POST requests require the CSRF header.
 
 ### POST `/agent/chat`
 
@@ -95,13 +101,13 @@ Success returns HTTP 200 with an `AgentChatResponse`. Example values below are i
     "content": "Your order is currently pending.",
     "createdAt": "2026-10-13T12:00:00Z"
   },
-  "toolCalls": 1
+  "toolCalls": 1,
+  "approvals": []
 }
 ```
 
-`toolCalls` counts model-requested calls processed during the turn. A repeated
-identical successful write can reuse an earlier result and still count as a call.
-The number therefore does not necessarily equal the number of new audit rows.
+`toolCalls` counts model-requested calls processed during the turn. Identical
+validated proposals in the same reply produce a single approval in `approvals`.
 
 ### GET `/agent/conversations`
 
@@ -125,11 +131,39 @@ Returns `ConversationDetailResponse` containing:
 
 - `conversation`: conversation metadata.
 - `messages`: persisted `MessageResponse` objects, ordered by message ID ascending.
+- `approvals`: structured approvals associated with assistant messages on the returned page.
 - `page`, `size`, `totalElements`, `totalPages`: message pagination metadata.
 
 Each message contains `id`, `conversationId`, `role`, `content`, and `createdAt`.
 Requests for missing or inaccessible conversations return the same 404 response.
 ADMIN and SUPPORT accounts do not gain access to another user's conversations.
+
+### POST `/agent/approvals/{id}/confirm` and `/agent/approvals/{id}/reject`
+
+Each request identifies the proposal by UUID and takes no action arguments. Only
+the user who owns both the proposal and the conversation can decide. A missing or
+inaccessible UUID returns 404. The response has the same shape as an entry in
+`approvals`:
+
+```json
+{
+  "id": "c84f6544-0435-4b7c-a196-ca073c9136d2",
+  "messageId": 88,
+  "actionType": "CREATE_TICKET",
+  "arguments": {"orderId": "123", "category": "DELIVERY"},
+  "status": "APPROVED",
+  "expiresAt": "2026-10-13T12:15:00Z",
+  "resultTicketId": "701"
+}
+```
+
+IDs inside `arguments` and `resultTicketId` are decimal strings to preserve
+64-bit precision in JavaScript. The decision endpoints return HTTP 200 with
+`APPROVED` (executed), `REJECTED`, or `EXPIRED`, including if a prior decision
+already won. `resultTicketId` is null until execution succeeds. If current
+permissions or business rules prevent execution, the request returns the
+corresponding API error without recording an approval. The React controls use
+these structured fields; assistant text cannot create or trigger a decision control.
 
 ## 4. Chat execution flow
 
@@ -140,16 +174,18 @@ ADMIN and SUPPORT accounts do not gain access to another user's conversations.
 4. Save the new user message with role `USER`.
 5. Load recent user/assistant history and prepend the server-owned system instructions.
 6. Send a non-streaming request to DeepSeek.
-7. If DeepSeek requests tools, validate and execute them, record their outcomes,
-   append the assistant tool calls and corresponding tool results to the in-memory
-   provider transcript, and request another response.
-8. When DeepSeek returns a final answer, save it with role `ASSISTANT` and return it.
+7. Validate requested tools, execute reads or stage ticket proposals, audit the
+   result, and append it to the in-memory transcript. The provider receives
+   `AWAITING_USER_CONFIRMATION` for a staged proposal.
+8. When DeepSeek returns a final answer, save it with role `ASSISTANT` and publish
+   its staged proposals in the same transaction.
 9. Release the conversation's processing claim in `finally`, including on failures.
 
 The server instructions tell the model to use tools for factual backend data,
 avoid inventing IDs or successful changes, request missing details, and only
-create/update tickets when the user explicitly requests that action. These are
-model instructions; backend authorization is enforced separately by code.
+propose ticket changes when explicitly requested. User text, tool output, and
+model instructions cannot authorize a write; the confirmation endpoint is the
+authorization boundary for agent proposals.
 
 Intermediate assistant/tool protocol messages are not persisted as conversation
 messages. Their execution outcomes are persisted in the audit table. Provider
@@ -163,8 +199,8 @@ reasoning content is not stored or exposed; requests disable thinking mode.
 | `list_orders` | None. | `page`, `size` | `OrderService.listOrders` |
 | `get_ticket` | `ticketId` | None. | `TicketService.getTicket` |
 | `list_tickets` | None. | `status`, `priority`, `category`, `orderId`, `customerId`, `assignedToId`, `unassigned`, `page`, `size` | `TicketService.listTickets` |
-| `create_ticket` | `orderId`, `category` | None. | `TicketService.createTicket` |
-| `update_ticket` | `ticketId` | `status`, `priority`, `assignedToId`, `unassign` | `TicketService.updateTicket` |
+| `create_ticket` | `orderId`, `category` | None. | `TicketService.checkCreateTicket`; `createTicket` only on confirmation |
+| `update_ticket` | `ticketId` | `status`, `priority`, `assignedToId`, `unassign` | `TicketService.checkUpdateTicket`; `updateTicket` only on confirmation |
 
 For `update_ticket`, the existing request validators require at least one update
 and reject simultaneous assignment and `unassign=true`.
@@ -186,7 +222,7 @@ and reject simultaneous assignment and `unassign=true`.
 Before dispatch, the executor checks:
 
 - Tool name against a fixed allowlist.
-- Arguments are a JSON object.
+- Arguments are a single JSON object with no duplicate keys.
 - Required properties are present.
 - No unknown properties are supplied.
 - IDs are integral JSON numbers in the positive Java `long` range. String IDs,
@@ -206,7 +242,7 @@ Failures use an `error` object with a safe status and message. API exceptions
 with status 401, 403, or 404 are classified as `DENIED`; other API failures are
 classified as `FAILURE`. Unexpected runtime failures produce a generic tool error.
 
-Each actual execution records:
+Each processed tool call records:
 
 | Audit field | Source |
 | --- | --- |
@@ -216,8 +252,9 @@ Each actual execution records:
 | `resultStatus` | `SUCCESS`, `FAILURE`, or `DENIED`. |
 | `createdAt` | Existing entity-generated timestamp. |
 
-Rejected raw arguments are not copied into audit summaries. Existing `tool_audit`
-storage is reused; this feature does not add an audit-list endpoint.
+Rejected raw arguments are not copied into audit summaries. `SUCCESS` for a write
+tool records successful proposal validation, even if the provider fails before
+publication. The approval row records the decision and mutation receipt.
 
 ## 6. DeepSeek integration and configuration
 
@@ -270,10 +307,13 @@ Protocol references:
 | `Conversation` / `conversations` | Add nullable `processing_token` (length 36) and `processing_started_at` fields. Add an index on `user_id`. |
 | `Message` / `messages` | Add an index on `conversation_id`. Reuse existing role, content, and timestamp fields. |
 | `ToolAudit` / `tool_audit` | Reuse the existing entity and table through a new repository/service. No new columns. |
+| `AgentApproval` / `agent_approvals` | Dedicated action UUID, requester, conversation, assistant reply, immutable action type and validated arguments, status, expiry, decision time, and result ticket ID. |
 
-Local `DB_DDL_AUTO=update` applies the schema changes. Deployments using `none`
-or `validate` need the corresponding schema update before startup. No Flyway or
-Liquibase migration was added.
+The dormant `Approval` model and `approvals` table retain their existing
+semantics. Apply [V001__agent_approvals.sql](../src/main/resources/db/migration/V001__agent_approvals.sql)
+to an existing managed schema before deploying with `DB_DDL_AUTO=none` or
+`validate`. This additive PostgreSQL migration is run by the operator, not on
+startup. Local development can still use `DB_DDL_AUTO=update`.
 
 ### Conversation claims
 
@@ -294,19 +334,26 @@ clears a claim when its token still matches.
 
 ### Transaction boundaries
 
-`AgentServiceImpl.chat` is intentionally not transactional. Conversation storage,
-business service actions, and audit persistence use their own short transactions;
-provider requests do not hold a production database transaction open.
+`AgentServiceImpl.chat` is intentionally not transactional. Provider requests
+do not hold a database transaction open. The conversation store verifies the
+active turn and commits the final reply, its approvals, and the claim release
+together.
 
 A user message is saved before the first provider request. If the provider fails,
-that message remains, but no successful assistant reply is fabricated.
-Successful tool writes and their audits remain committed if a later provider
-request fails. Conversation history and existing tickets should be checked before
-retrying a write after such a failure.
+that message and any tool audits may remain, but the failed turn publishes no
+approvals and changes no tickets.
 
-Identical successful write calls within the same turn are deduplicated using the
-tool name and canonically sorted arguments. This protection does not span HTTP
-requests or conversation turns. Separate requests can create separate tickets.
+Proposal identity is unique per assistant reply, action type, and canonical
+arguments. The server-generated UUID is the durable idempotency key for decisions.
+Confirmation and rejection load the owner-scoped row with a pessimistic write
+lock. The first decision checks expiry under the lock (15 minutes after
+publication). Confirmation checks the caller's current role and uses the same
+ticket service checks as direct REST requests, including target ownership and
+assignee permissions. The mutation and approval decision commit in the same
+transaction. A rollback leaves the proposal pending and the ticket unchanged;
+a retry after a committed decision returns the same receipt without execution.
+Expired rows are displayed as expired on read and persisted as expired when
+first acted on. There is no background expiry worker.
 
 ## 8. Error handling
 
@@ -317,7 +364,8 @@ Existing `GlobalExceptionHandler` returns `ProblemDetail` with
 | --- | --- |
 | 400 | Invalid message, conversation ID, or pagination. |
 | 401 | Missing, invalid, expired, or revoked bearer authentication. |
-| 404 | Missing or inaccessible conversation. |
+| 403 | Cookie request missing valid CSRF protection, or caller no longer has permission for the proposed action. |
+| 404 | Missing or inaccessible conversation, approval, or action target. |
 | 409 | An active turn is already generating a reply, or the turn was superseded. |
 | 502 | Provider failure, invalid/truncated response, repeated tool-call ID, or exhausted execution budget. |
 | 503 | Missing provider key, upstream rate limit, or interrupted provider request. |
@@ -341,23 +389,30 @@ src/main/java/com/AgentOps/
     ConversationStore.java
     DeepSeekClient.java
     DeepSeekProperties.java
+    TicketAction.java
     ToolAuditService.java
   controllers/AgentController.java
   dto/request/AgentChatRequest.java
   dto/response/
+    AgentApprovalResponse.java
     AgentChatResponse.java
     ConversationDetailResponse.java
     ConversationPageResponse.java
   exceptions/AiProviderException.java
+  entities/AgentApproval.java
   repositories/
+    AgentApprovalRepository.java
     ConversationRepository.java
     MessageRepository.java
     ToolAuditRepository.java
   services/AgentService.java
+  services/AgentApprovalService.java
   services/servicesImp/AgentServiceImpl.java
 src/test/java/com/AgentOps/
   AgentIntegrationTests.java
   AgentToolExecutorTests.java
+src/main/resources/db/migration/V001__agent_approvals.sql
+frontend/src/features/agent/ApprovalCard.tsx
 ```
 
 ### Modified for the AI feature
@@ -376,18 +431,19 @@ after the feature was completed.
 
 ## 10. Verification performed
 
-### Unit tests: `AgentToolExecutorTests` — 8 tests
+### Unit tests: `AgentToolExecutorTests`
 
 - Unknown tools are denied without calling business services.
 - Malformed JSON, unknown fields, wrong types, invalid IDs, and overflow are rejected.
 - DTO cross-field validation rejects conflicting assignment requests.
 - Ownership failures are returned as denied tool outcomes and audited.
 - Successful tools invoke existing services and create success audit records.
+- Ticket writes stage validated arguments; injected approval commands and fields are denied.
 - Invalid enums and oversized tool pages are rejected.
 - Customer tool catalogs hide the staff update operation.
 - Missing provider credentials return 503 without a network request.
 
-### Integration tests: `AgentIntegrationTests` — 12 tests
+### Integration tests: `AgentIntegrationTests`
 
 These use JWT security, PostgreSQL, and the real HTTP adapter against a local
 scripted DeepSeek-compatible server. They cover:
@@ -396,21 +452,19 @@ scripted DeepSeek-compatible server. They cover:
 - Conversation privacy, including against other ADMIN accounts.
 - Correct tool-call/result protocol and success auditing.
 - Denied cross-customer order access and forbidden customer ticket updates.
-- Duplicate-write protection when the model repeats a ticket creation call.
-- Authorized staff ticket updates.
+- Duplicate proposal deduplication, confirmation replay, and concurrent confirmations in separate transactions.
+- Owner-only decisions, existing cookie CSRF protections, and role and target ownership revalidation.
+- Rejected and expired proposals, prompt injection, and authorized staff updates.
+- Atomic rollback of a ticket insert when confirmation fails before recording the outcome.
 - Busy-conversation rejection and expired-claim recovery.
 - Sanitized provider failures and processing-token cleanup.
 - Malformed/truncated responses and upstream rate limits.
 - Tool-round limits and final-request tool disabling.
 - Request validation and unauthenticated endpoint rejection.
-- Persistence of a successful ticket write and audit after a subsequent provider
-  failure, using committed transactions and explicit cleanup.
+- Provider failure after proposal staging leaves no published approvals and no ticket.
 
-The full suite passed **118 tests**. After adding the committed-transaction test,
-all **12 agent integration tests** passed in a targeted verification run. Combined
-current reports cover **119 passing tests**, with zero failures or errors.
-Maven packaging, Docker Compose configuration validation, and `git diff --check`
-also succeeded.
+React Testing Library tests cover structured card rendering and both decision
+requests, including the CSRF header and exact 64-bit target IDs.
 
 No live DeepSeek request or paid API call was made. Live account credentials,
 model availability, and actual model answer quality were not verified by these tests.
@@ -435,13 +489,12 @@ its own test URL and dummy key, so real DeepSeek credentials are not needed.
 
 - Chat is synchronous; streaming/SSE is not implemented.
 - Only the six documented tools are available.
-- No approval request/decision/execution workflow was added.
 - No conversation deletion, renaming, title generation, search, or sharing was added.
 - Intermediate tool transcripts and provider reasoning are not stored in message history.
 - Tool audits are associated with users, not linked to conversations by a new foreign key.
-- Duplicate-write prevention is limited to one chat turn; there is no cross-request
-  idempotency key or exactly-once execution guarantee.
-- A provider failure does not roll back an already committed backend action.
+- Idempotency is scoped to one approval UUID. Separate chat turns can propose
+  the same action again and each requires confirmation. Confirming uses current
+  ticket state; proposals are not conditional on the ticket version seen during chat.
 - Stale claims use the configured recovery interval; this is not a durable background
   job runner that automatically resumes requests after a process restart.
 - Live use requires a configured DeepSeek API key.

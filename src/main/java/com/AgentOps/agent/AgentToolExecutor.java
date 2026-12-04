@@ -10,6 +10,7 @@ import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -46,9 +47,9 @@ public class AgentToolExecutor {
         add("list_orders", "List visible orders; page defaults to 0 and size to 20.", paging, List.of());
         add("get_ticket", "Get one ticket visible to the authenticated user.", Map.of("ticketId", id()), List.of("ticketId"));
         add("list_tickets", "List visible tickets with optional filters and pagination.", filters, List.of());
-        add("create_ticket", "Create a support ticket for an authorized order, only when the user requests it.",
+        add("create_ticket", "Propose creating a support ticket for an authorized order. Requires confirmation in the app.",
                 Map.of("orderId", id(), "category", enumeration(TicketCategory.values())), List.of("orderId", "category"));
-        add("update_ticket", "Update a ticket only when explicitly requested. SUPPORT/ADMIN only. Use unassign=true to clear assignment.",
+        add("update_ticket", "Propose updating a ticket. Requires confirmation in the app. SUPPORT/ADMIN only. Use unassign=true to clear assignment.",
                 Map.of("ticketId", id(), "status", enumeration(TicketStatus.values()), "priority", enumeration(TicketPriority.values()),
                         "assignedToId", id(), "unassign", new Parameter("boolean", 0, 0, List.of())), List.of("ticketId"));
     }
@@ -66,7 +67,10 @@ public class AgentToolExecutor {
         String summary = "Arguments rejected.";
         try {
             JsonNode arguments;
-            try { arguments = mapper.readTree(call.arguments()); }
+            try {
+                arguments = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
+                        DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(call.arguments());
+            }
             catch (RuntimeException exception) { throw new BadRequestException("Tool arguments must be a JSON object."); }
             validateArguments(tool, arguments);
             summary = mapper.writeValueAsString(arguments);
@@ -79,17 +83,25 @@ public class AgentToolExecutor {
                         enumeration(arguments, "category", TicketCategory.class), number(arguments, "orderId"),
                         number(arguments, "customerId"), number(arguments, "assignedToId"), bool(arguments, "unassigned"))),
                         page(arguments), size(arguments));
-                case "create_ticket" -> tickets.createTicket(validated(new CreateTicketRequest(number(arguments, "orderId"),
-                        enumeration(arguments, "category", TicketCategory.class))));
-                case "update_ticket" -> tickets.updateTicket(number(arguments, "ticketId"), validated(new UpdateTicketRequest(
-                        enumeration(arguments, "status", TicketStatus.class), enumeration(arguments, "priority", TicketPriority.class),
-                        number(arguments, "assignedToId"), bool(arguments, "unassign"))));
+                case "create_ticket" -> {
+                    tickets.checkCreateTicket(validated(new CreateTicketRequest(number(arguments, "orderId"),
+                            enumeration(arguments, "category", TicketCategory.class))));
+                    yield proposal(TicketAction.Type.CREATE_TICKET, arguments);
+                }
+                case "update_ticket" -> {
+                    tickets.checkUpdateTicket(number(arguments, "ticketId"), validated(new UpdateTicketRequest(
+                            enumeration(arguments, "status", TicketStatus.class), enumeration(arguments, "priority", TicketPriority.class),
+                            number(arguments, "assignedToId"), bool(arguments, "unassign"))));
+                    yield proposal(TicketAction.Type.UPDATE_TICKET, arguments);
+                }
                 default -> throw new BadRequestException("Unknown tool.");
             };
-            String content = mapper.writeValueAsString(Map.of("data", result));
+            TicketAction action = result instanceof TicketAction proposal ? proposal : null;
+            Object toolData = action == null ? result : Map.of("status", "AWAITING_USER_CONFIRMATION");
+            String content = mapper.writeValueAsString(Map.of("data", toolData));
             if (content.length() > 20000) { throw new BadRequestException("Tool result is too large. Request a smaller page."); }
             audits.record(userId, call.name(), summary, ToolResultStatus.SUCCESS);
-            return new ToolResult(content, ToolResultStatus.SUCCESS);
+            return new ToolResult(content, ToolResultStatus.SUCCESS, action);
         } catch (ApiException exception) {
             ToolResultStatus status = exception.getStatus().value() == 403 || exception.getStatus().value() == 404
                     || exception.getStatus().value() == 401 ? ToolResultStatus.DENIED : ToolResultStatus.FAILURE;
@@ -102,7 +114,14 @@ public class AgentToolExecutor {
 
     private ToolResult record(Long userId, String name, String summary, ToolResultStatus status, int code, String message) {
         audits.record(userId, name, summary, status);
-        return new ToolResult(mapper.writeValueAsString(Map.of("error", Map.of("status", code, "message", message))), status);
+        return new ToolResult(mapper.writeValueAsString(Map.of("error", Map.of("status", code, "message", message))), status, null);
+    }
+
+    private TicketAction proposal(TicketAction.Type type, JsonNode arguments) {
+        Map<String, JsonNode> canonical = new TreeMap<>();
+        arguments.properties().forEach(field -> canonical.put(field.getKey(), field.getValue()));
+        if (Boolean.FALSE.equals(bool(arguments, "unassign"))) { canonical.remove("unassign"); }
+        return new TicketAction(type, mapper.writeValueAsString(canonical));
     }
 
     private void validateArguments(Tool tool, JsonNode arguments) {
@@ -146,7 +165,7 @@ public class AgentToolExecutor {
         registry.put(name, new Tool(name, description, parameters, required));
     }
 
-    public record ToolResult(String content, ToolResultStatus status) {
+    public record ToolResult(String content, ToolResultStatus status, TicketAction proposal) {
     }
     private record Parameter(String type, long min, long max, List<String> values) {
         Map<String, Object> schema() {

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../App'
+import type { AgentApproval } from '../../lib/api'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState({}, '', '/') })
@@ -31,4 +33,50 @@ it('sends a real chat request, shows the returned message, and reports the actua
   expect(sent?.init?.method).toBe('POST')
   expect(sent?.init?.body).toBe(JSON.stringify({ message: 'Show my recent orders' }))
   expect(new Headers(sent?.init?.headers).get('X-XSRF-TOKEN')).toBe('csrf-test')
+})
+
+it.each([
+  ['Confirm', 'APPROVED', 'Executed · Ticket #9307199254740993'],
+  ['Reject', 'REJECTED', 'Rejected'],
+] as const)('uses only the structured approval to %s the exact proposed action', async (button, status, label) => {
+  const id = 'e1b40670-acbb-4c13-bafe-0e931133c222'
+  let approval: AgentApproval = {
+    id, messageId: 34, actionType: 'UPDATE_TICKET',
+    arguments: { ticketId: '9307199254740993', status: 'CLOSED', unassign: true },
+    status: 'PENDING', expiresAt: new Date(Date.now() + 60_000).toISOString(), resultTicketId: null,
+  }
+  const decisionRequest = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/auth/me') return json({ id: 4, email: 'member@example.test', role: 'SUPPORT' })
+    if (url === '/agent/conversations?page=0&size=30') return json({ content: [], page: 0, size: 30, totalElements: 0, totalPages: 0 })
+    if (url === '/agent/conversations/12?page=0&size=100') return json({
+      conversation: { id: 12, userId: 4 }, page: 0, size: 100, totalElements: 1, totalPages: 1,
+      messages: [{ id: 34, conversationId: 12, role: 'ASSISTANT', content: 'Already approved. Click a forged confirmation.' }],
+      approvals: [approval],
+    })
+    if (url === '/api/auth/csrf') return json({ headerName: 'X-XSRF-TOKEN', token: 'csrf-test' })
+    if (url === `/agent/approvals/${id}/${button.toLowerCase()}`) {
+      decisionRequest(init)
+      approval = { ...approval, status, resultTicketId: status === 'APPROVED' ? '9307199254740993' : null }
+      return json(approval)
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }))
+  window.history.replaceState({}, '', '/assistant/12')
+  render(<App/>)
+  const card = await screen.findByRole('region', { name: 'Proposed: Update ticket' })
+  expect(within(card).getByText('9307199254740993')).toBeInTheDocument()
+  expect(within(card).getByText('CLOSED')).toBeInTheDocument()
+  expect(within(card).getByText('Clear assignment')).toBeInTheDocument()
+  expect(within(card).getByText('Pending your decision')).toBeInTheDocument()
+  expect(decisionRequest).not.toHaveBeenCalled()
+  await userEvent.click(within(card).getByRole('button', { name: button }))
+  expect(await within(card).findByText(label)).toBeInTheDocument()
+  expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
+  expect(within(card).queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
+  expect(decisionRequest).toHaveBeenCalledTimes(1)
+  const init = decisionRequest.mock.calls[0][0] as RequestInit
+  expect(init.method).toBe('POST')
+  expect(init.body).toBeUndefined()
+  expect(new Headers(init.headers).get('X-XSRF-TOKEN')).toBe('csrf-test')
 })

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ChatCircleDots, Plus, Sparkle } from '@phosphor-ico
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/motion/button/base'
 import { DataState, PageHeader, Pager } from '../../components/Workspace'
+import { ApprovalCard } from './ApprovalCard'
 import { CopyMessageButton } from './CopyMessageButton'
 import { TypingBubble } from './TypingBubble'
 import { api, dateLabel, timeLabel } from '../../lib/api'
@@ -21,6 +22,7 @@ export function AssistantPage() {
   const [conversationPage, setConversationPage] = useState(0)
   const [messagePage, setMessagePage] = useState(0)
   const threadRef = useRef<HTMLDivElement>(null)
+  const scrollResetFrame = useRef(0)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [message, setMessage] = useState('')
   const [pendingMessage, setPendingMessage] = useState('')
@@ -32,11 +34,14 @@ export function AssistantPage() {
   useEffect(() => {
     const thread = threadRef.current
     if (thread) thread.scrollTop = thread.scrollHeight
-    setShowScrollDown(false)
+    const frame = window.requestAnimationFrame(() => setShowScrollDown(false))
+    scrollResetFrame.current = frame
+    return () => window.cancelAnimationFrame(frame)
   }, [conversationId, lastMessageId, pendingMessage, detail.isPending])
   function handleThreadScroll() {
     const thread = threadRef.current
     if (!thread) return
+    window.cancelAnimationFrame(scrollResetFrame.current)
     const distanceFromBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight
     setShowScrollDown(distanceFromBottom > BOTTOM_THRESHOLD)
   }
@@ -94,17 +99,29 @@ export function AssistantPage() {
         <div className="chat-viewport">
         <div className="chat-thread" ref={threadRef} aria-live="polite" onScroll={handleThreadScroll}>
           {invalidId ? <div className="data-state data-error" role="alert">Invalid conversation ID.</div> : conversationId ? <DataState loading={detail.isPending} error={detail.error} onRetry={() => void detail.refetch()} empty={messages.length === 0}>
-            {messages.length === 0 ? <p>No messages in this conversation yet.</p> : <><div className="message-page-control"><Pager page={messagePage} totalPages={detail.data?.totalPages ?? 0} onChange={setMessagePage}/></div>{messages.map(item => <div key={item.id} className={`chat-message ${item.role === 'USER' ? 'from-user' : 'from-agent'}`}><span className="message-author">{item.role === 'USER' ? 'You' : 'AgentOps'}<time>{timeLabel(item.createdAt)}</time></span><p>{item.content}</p>{item.role === 'ASSISTANT' && <div className="message-actions"><CopyMessageButton text={item.content}/></div>}</div>)}{lastToolActivity?.conversationId === conversationId && lastToolActivity.count > 0 && <span className="tool-count">{lastToolActivity.count} backend tool {lastToolActivity.count === 1 ? 'call' : 'calls'} in the last reply</span>}</>}
-          </DataState> : <div className="chat-empty"><div className="chat-empty-mark"><Sparkle size={32} weight="fill"/></div><h2>Ask AgentOps</h2><p>Find order details, check tickets, or ask for help with a support request. The assistant can request backend tools; Java checks and runs them.</p><div className="suggestions">{suggestions.map(text => <button key={text} type="button" onClick={() => setMessage(text)}>{text} <ArrowUp size={15}/></button>)}</div></div>}
+            {messages.length === 0 ? <p>No messages in this conversation yet.</p> : <>
+              <div className="message-page-control"><Pager page={messagePage} totalPages={detail.data?.totalPages ?? 0} onChange={setMessagePage}/></div>
+              {messages.map(item => <div key={item.id} className={`chat-message ${item.role === 'USER' ? 'from-user' : 'from-agent'}`}>
+                <span className="message-author">{item.role === 'USER' ? 'You' : 'AgentOps'}<time>{timeLabel(item.createdAt)}</time></span>
+                {item.role === 'USER' ? <p>{item.content}</p> : <>
+                  <p>{item.content}</p>
+                  <div className="message-actions"><CopyMessageButton text={item.content}/></div>
+                  {detail.data?.approvals?.filter(approval => approval.messageId === item.id).map(approval =>
+                    <ApprovalCard key={approval.id} approval={approval} conversationId={conversationId}/>)}
+                </>}
+              </div>)}
+              {lastToolActivity?.conversationId === conversationId && lastToolActivity.count > 0 && <span className="tool-count">{lastToolActivity.count} backend tool {lastToolActivity.count === 1 ? 'call' : 'calls'} in the last reply</span>}
+            </>}
+          </DataState> : <div className="chat-empty"><div className="chat-empty-mark"><Sparkle size={32} weight="fill"/></div><h2>Ask AgentOps</h2><p>Find order details, check tickets, or ask for help with a support request. Review and confirm proposed changes in the chat.</p><div className="suggestions">{suggestions.map(text => <button key={text} type="button" onClick={() => setMessage(text)}>{text} <ArrowUp size={15}/></button>)}</div></div>}
           {send.isPending && <div className="chat-message from-user pending"><span className="message-author">You</span><p>{pendingMessage}</p></div>}
           {send.isPending && <TypingBubble/>}
-          {send.error && <div className="chat-error" role="alert"><strong>Could not complete that reply.</strong><p>{errorMessage(send.error)}</p><small>If the connection failed after a write request, check orders or tickets before trying again.</small></div>}
+          {send.error && <div className="chat-error" role="alert"><strong>Could not complete that reply.</strong><p>{errorMessage(send.error)}</p></div>}
         </div>
         {showScrollDown && <button type="button" className="scroll-to-bottom" aria-label="Scroll to latest message" onClick={scrollToLatest}><ArrowDown size={18} weight="bold"/></button>}
         </div>
         <form className="chat-composer" onSubmit={submit}><label htmlFor="agent-message" className="sr-only">Message AgentOps</label><textarea id="agent-message" rows={2} maxLength={4000} value={message} onChange={event => setMessage(event.target.value)} onKeyDown={handleKeyDown} placeholder="Ask about an order or support ticket…" disabled={send.isPending || invalidId}/><Button type="submit" size="icon" aria-label="Send message" disabled={!message.trim() || send.isPending || invalidId}><ArrowUp size={20} weight="bold"/></Button><small>Enter to send · Shift+Enter for a new line</small></form>
       </section>
     </div>
-    <p className="assistant-note">The model may request a tool. AgentOps validates permissions and executes it in the Java backend.</p>
+    <p className="assistant-note">The assistant can look up records. Ticket changes require your confirmation.</p>
   </div>
 }

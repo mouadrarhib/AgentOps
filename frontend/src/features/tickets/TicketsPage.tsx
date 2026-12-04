@@ -20,7 +20,7 @@ export function TicketsPage() {
   const staff = staffRole(user?.role)
   const query = useTickets(page, filters)
   function changeFilters(next: TicketFilters) { setFilters(next); setPage(0) }
-  return <div className="workspace-page"><PageHeader title="Support tickets" description="Track requests and find the order behind each ticket." action={<Link className="primary-link" to="/tickets/new"><Plus size={17}/> New ticket</Link>}/><TicketFiltersBar filters={filters} onChange={changeFilters} staff={staff}/><DataState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={false}>{query.data && <TicketList tickets={query.data.content} total={query.data.totalElements} page={page} totalPages={query.data.totalPages} onPageChange={setPage} filtered={Object.values(filters).some(value => value !== undefined && value !== '')}/>}</DataState></div>
+  return <div className="workspace-page"><PageHeader title="Support tickets" description="Track requests and find the order behind each ticket." action={<Link className="primary-link" to="/tickets/new"><Plus size={17}/> New ticket</Link>}/><TicketFiltersBar filters={filters} onChange={changeFilters} staff={staff}/><DataState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={false}>{query.data && <TicketList tickets={query.data.content} total={query.data.totalElements} page={page} totalPages={query.data.totalPages} onPageChange={setPage} filtered={Object.values(filters).some(value => value !== undefined)}/>}</DataState></div>
 }
 
 export function NewTicketPage() {

@@ -1,6 +1,7 @@
 package com.AgentOps;
 
 import com.AgentOps.agent.*;
+import com.AgentOps.dto.request.CreateTicketRequest;
 import com.AgentOps.dto.response.OrderResponse;
 import com.AgentOps.entities.enums.*;
 import com.AgentOps.exceptions.ResourceNotFoundException;
@@ -49,11 +50,24 @@ class AgentToolExecutorTests {
     void strictArgumentTypesAndUnknownFieldsAreRejectedBeforeBackendAccess() {
         for (String json : new String[] { "{", "[]", "{}", "{\"orderId\":0}", "{\"orderId\":1.5}",
                 "{\"orderId\":\"1\"}", "{\"orderId\":null}", "{\"orderId\":999999999999999999999999}",
-                "{\"orderId\":1,\"sql\":\"provider-debug-secret\"}" }) {
+                "{\"orderId\":1,\"sql\":\"provider-debug-secret\"}", "{\"orderId\":1,\"orderId\":2}",
+                "{\"orderId\":1} {\"orderId\":2}" }) {
             assertEquals(ToolResultStatus.FAILURE, executor.execute(42L, call("get_order", json)).status());
         }
         verifyNoInteractions(orders, tickets);
-        verify(audits, times(9)).record(42L, "get_order", "Arguments rejected.", ToolResultStatus.FAILURE);
+        verify(audits, times(11)).record(42L, "get_order", "Arguments rejected.", ToolResultStatus.FAILURE);
+    }
+
+    @Test
+    void writesOnlyStageValidatedArgumentsAndCannotSelfApprove() {
+        var result = executor.execute(42L, call("create_ticket", "{\"orderId\":19,\"category\":\"DELIVERY\"}"));
+        assertEquals(new TicketAction(TicketAction.Type.CREATE_TICKET, "{\"category\":\"DELIVERY\",\"orderId\":19}"),
+                result.proposal());
+        assertTrue(result.content().contains("AWAITING_USER_CONFIRMATION"));
+        assertNull(executor.execute(42L, call("confirm_approval", "{}")).proposal());
+        assertNull(executor.execute(42L, call("create_ticket", "{\"orderId\":19,\"category\":\"DELIVERY\",\"approved\":true}")).proposal());
+        verify(tickets).checkCreateTicket(new CreateTicketRequest(19L, TicketCategory.DELIVERY));
+        verifyNoMoreInteractions(tickets);
     }
 
     @Test

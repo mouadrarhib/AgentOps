@@ -39,6 +39,15 @@ export type Message = {
   content: string
   createdAt: string
 }
+export type AgentApproval = {
+  id: string
+  messageId: number
+  actionType: 'CREATE_TICKET' | 'UPDATE_TICKET'
+  arguments: Record<string, string | boolean>
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED'
+  expiresAt: string
+  resultTicketId: string | null
+}
 export type ConversationDetail = {
   conversation: Conversation
   messages: Message[]
@@ -46,8 +55,9 @@ export type ConversationDetail = {
   size: number
   totalElements: number
   totalPages: number
+  approvals: AgentApproval[]
 }
-export type AgentReply = { conversationId: number; reply: Message; toolCalls: number }
+export type AgentReply = { conversationId: number; reply: Message; toolCalls: number; approvals: AgentApproval[] }
 
 export const ticketStatuses: TicketStatus[] = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']
 export const ticketPriorities: TicketPriority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT']
@@ -74,6 +84,8 @@ export const api = {
     request<ConversationDetail>(`/agent/conversations/${id}?${params({ page, size })}`),
   chat: (message: string, conversationId?: number) =>
     request<AgentReply>('/agent/chat', { method: 'POST', body: JSON.stringify({ message, ...(conversationId ? { conversationId } : {}) }) }),
+  decideApproval: (id: string, decision: 'confirm' | 'reject') =>
+    request<AgentApproval>(`/agent/approvals/${encodeURIComponent(id)}/${decision}`, { method: 'POST' }),
 }
 
 export function dateLabel(value?: string) {

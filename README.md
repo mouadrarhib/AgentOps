@@ -44,7 +44,7 @@ The model selects a *proposed* tool call; it does not query PostgreSQL or change
 
 The React client lives in `frontend/` and calls the existing REST endpoints. The backend remains at the repository root, with its own Maven build, Dockerfile, Compose setup, and CI workflow. Vite proxies API requests during local development; the frontend can be built and deployed independently.
 
-The `/agent/chat` controller delegates to `AgentServiceImpl`. `DeepSeekClient` sends conversation messages and tool definitions to an OpenAI-compatible chat completions endpoint. `AgentToolExecutor` checks each returned call and invokes `OrderService` or `TicketService`. Those services enforce ownership and staff permissions before accessing PostgreSQL. Direct REST endpoints use those same services.
+The `/agent/chat` controller delegates to `AgentServiceImpl`. `DeepSeekClient` sends conversation messages and tool definitions to an OpenAI-compatible chat completions endpoint. `AgentToolExecutor` validates each tool call. It runs reads through `OrderService` and `TicketService`, and stages ticket write proposals. The approval service uses the same `TicketService` as the direct REST endpoints.
 
 The provider URL, model, and key are configurable through `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, and `DEEPSEEK_API_KEY`. The default URL targets DeepSeek. An OpenRouter OpenAI-compatible endpoint can be configured with those settings; compatibility should be checked for the chosen model and endpoint. OpenRouter is a model gateway in this flow; AgentOps runs the business tools.
 
@@ -59,7 +59,7 @@ The provider URL, model, and key are configurable through `DEEPSEEK_BASE_URL`, `
 5. `AgentToolExecutor` validates the name and arguments; `OrderService` applies ownership rules and reads the database. The execution outcome is audited.
 6. The structured tool result goes back to the model, which writes the final response. AgentOps stores the assistant message and returns it to the client.
 
-The orchestration loop has configurable limits for tool rounds and total calls. It caches successful, identical ticket writes within one chat turn to avoid repeating that same call in the turn; this is **not** a general idempotency guarantee. Only user and assistant messages are stored as conversation history; tool protocol messages are used during the active turn.
+The orchestration loop has configurable limits for tool rounds and total calls. Only user and assistant messages are stored as conversation history; tool protocol messages are used during the active turn.
 
 ## Agent tools and permissions
 
@@ -71,10 +71,16 @@ The orchestration loop has configurable limits for tool rounds and total calls. 
 | `list_orders` | Page through visible orders | Own | Available |
 | `get_ticket` | Read one visible ticket | Own | Available |
 | `list_tickets` | Filter and page visible tickets | Own | Available |
-| `create_ticket` | Open a ticket for an authorized order | Own order | Available |
-| `update_ticket` | Change status, priority, or assignment | — | Available |
+| `create_ticket` | Propose opening a ticket for an authorized order | Own order | Available |
+| `update_ticket` | Propose changing status, priority, or assignment | — | Available |
 
-The customer tool list excludes `update_ticket`; the service layer also checks authorization if a call is attempted. Ticket writes are instructed to happen only after an explicit user request. The executor checks every tool's argument schema and applies Bean Validation to request DTOs where used. Tool executions are recorded with success, denied, or failure status.
+The customer tool list excludes `update_ticket`; the service layer also checks authorization if a call is attempted. The executor validates arguments and audits the tool outcome. For write tools, a successful tool outcome means the proposal passed validation.
+
+### Approving ticket changes
+
+Review the exact target and changes on the assistant's confirmation card, then select **Confirm** or **Reject**. Cards come from server-owned approval records and are available when reopening the conversation. They expire 15 minutes after publication. The model cannot confirm, reject, or change a saved proposal.
+
+Confirmation rechecks the caller's role and target access. Concurrent or repeated decisions for the same approval ID return the stored outcome; an approved ticket mutation and its receipt commit in one PostgreSQL transaction. A failed provider reply publishes no proposals. Identical proposals in one completed reply share a card; proposals from later turns require separate confirmation. Direct ticket REST requests keep their existing behavior.
 
 ## Authentication and security
 
@@ -151,7 +157,7 @@ Install **JDK 25** and PostgreSQL. Create a database named `agentops`, then copy
 
 On macOS/Linux, use `cp .env.example .env` and `./mvnw spring-boot:run`. The default local connection is `localhost:5432/agentops` with user `postgres`. Environment variables can override values in the root `.env` file. Leave `DEEPSEEK_API_KEY` empty to explore non-AI endpoints; chat returns HTTP 503 until a provider key is configured. API docs are at [`/swagger-ui.html`](http://localhost:8080/swagger-ui.html) while the server is running.
 
-> **Database setup:** `update` is convenient for local exploration. The repository does not include versioned database migrations; plan a migration strategy before using a managed deployment.
+> **Database setup:** `update` can create the schema for disposable local development. For an existing managed AgentOps schema, apply [V001__agent_approvals.sql](src/main/resources/db/migration/V001__agent_approvals.sql) once before deploying the new backend with `DB_DDL_AUTO=validate` (or `none`). Use your deployment migration tooling or `psql -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V001__agent_approvals.sql` against the target database. The application does not run this script at startup, and the script assumes the existing `users`, `conversations`, and `messages` tables.
 
 ### Frontend access (CORS)
 
@@ -169,6 +175,7 @@ Allowed preflights cover the current `GET`, `POST`, and `PATCH` endpoints, plus 
 | Orders | `POST /orders`, `GET /orders`, `GET /orders/{orderId}` | Authenticated; scoped by role/owner |
 | Tickets | `POST /tickets`, `GET /tickets`, `GET /tickets/{ticketId}`, `PATCH /tickets/{ticketId}` | Authenticated; staff only for update |
 | Agent | `POST /agent/chat`, `GET /agent/conversations`, `GET /agent/conversations/{conversationId}` | Authenticated; own conversations |
+| Agent approvals | `POST /agent/approvals/{id}/confirm`, `POST /agent/approvals/{id}/reject` | Authenticated; proposal and conversation owner only |
 
 Example with a Bearer token from the register or login response:
 
@@ -190,7 +197,8 @@ Content-Type: application/json
     "content": "You have one visible order: #7.",
     "createdAt": "2026-10-15T12:00:00Z"
   },
-  "toolCalls": 1
+  "toolCalls": 1,
+  "approvals": []
 }
 ```
 
@@ -232,11 +240,12 @@ Dockerfile · compose.yaml · .github/workflows/ci-cd.yml
 - **Sessions make access-token revocation meaningful.** JWT signature validation is paired with a database session check; refresh secrets are hashed and rotated.
 - **Provider calls stay outside a long database transaction.** Conversation work and tool operations use their own persistence boundaries while the network request runs.
 - **Agent scope is bounded.** The model receives role-specific tool definitions, and the server enforces schema, call count, result size, and service permissions.
-- **History and audits serve different purposes.** Conversation history stores user/assistant messages; the tool audit records actual execution outcomes.
+- **Approvals are durable and single-use.** A row lock serializes decisions across requests and backend instances. The approval row stores the decision and the ID of the affected ticket.
+- **History and audits serve different purposes.** Conversation history stores user/assistant messages; tool audits record reads and proposal attempts.
 
 ## Roadmap
 
-Potential next steps: versioned schema migrations; deployment and operational monitoring; provider compatibility tests for selected OpenRouter models; stronger cross-request write idempotency; and a purpose-built approval workflow. These are plans, not current capabilities.
+Potential next steps: an automated baseline migration for fresh managed databases, deployment and operational monitoring, and provider compatibility tests for selected OpenRouter models.
 
 ---
 

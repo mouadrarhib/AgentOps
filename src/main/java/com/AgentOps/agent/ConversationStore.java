@@ -10,6 +10,7 @@ import com.AgentOps.exceptions.ResourceNotFoundException;
 import com.AgentOps.helpers.UserHelper;
 import com.AgentOps.repositories.ConversationRepository;
 import com.AgentOps.repositories.MessageRepository;
+import com.AgentOps.services.AgentApprovalService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -28,13 +30,15 @@ public class ConversationStore {
     private final MessageRepository messages;
     private final UserHelper users;
     private final DeepSeekProperties properties;
+    private final AgentApprovalService approvals;
 
     public ConversationStore(ConversationRepository conversations, MessageRepository messages,
-                             UserHelper users, DeepSeekProperties properties) {
+                             UserHelper users, DeepSeekProperties properties, AgentApprovalService approvals) {
         this.conversations = conversations;
         this.messages = messages;
         this.users = users;
         this.properties = properties;
+        this.approvals = approvals;
     }
 
     @Transactional
@@ -79,14 +83,15 @@ public class ConversationStore {
     }
 
     @Transactional
-    public MessageResponse finish(Turn turn, String content) {
+    public AgentChatResponse finish(Turn turn, String content, int toolCalls, Set<TicketAction> actions) {
         Conversation conversation = ownedForUpdate(turn.conversationId(), turn.userId());
         if (!turn.token().equals(conversation.getProcessingToken())) {
             throw new ConflictException("This conversation turn is no longer active.");
         }
         Message message = save(conversation, MessageRole.ASSISTANT, content);
+        List<AgentApprovalResponse> published = approvals.publish(message, actions);
         clearTurn(conversation);
-        return messageResponse(message);
+        return new AgentChatResponse(turn.conversationId(), messageResponse(message), toolCalls, published);
     }
 
     @Transactional
@@ -108,9 +113,10 @@ public class ConversationStore {
         Conversation conversation = conversations.findByIdAndUser_Id(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", id));
         var result = messages.findByConversation_Id(id, PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id")));
-        return new ConversationDetailResponse(conversationResponse(conversation),
-                result.getContent().stream().map(this::messageResponse).toList(), result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages());
+        var pageMessages = result.getContent().stream().map(this::messageResponse).toList();
+        return new ConversationDetailResponse(conversationResponse(conversation), pageMessages, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages(),
+                approvals.forReplies(userId, pageMessages.stream().map(MessageResponse::getId).toList()));
     }
 
     private Message save(Conversation conversation, MessageRole role, String content) {
