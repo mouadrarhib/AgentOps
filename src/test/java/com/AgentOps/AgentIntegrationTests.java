@@ -172,6 +172,60 @@ class AgentIntegrationTests {
     }
 
     @Test
+    void retriesInternalDraftAndRecoversWithVerifiedTicketChoices() throws Exception {
+        Account customer = account(UserRole.CUSTOMER);
+        Order order = order(customer);
+        String draft = "The user keeps repeating the same request. I should call offer_ticket_help first.";
+        answer(draft);
+        ticketHelpOffer(order);
+        answer("Would you like help preparing a support ticket?");
+
+        var response = chat(customer, null, "I need human support for my order", 200);
+        assertEquals("Would you like help preparing a support ticket?", response.path("reply").path("content").asText());
+        assertEquals(order.getId().toString(), response.path("reply").path("ticketHelpOrderId").asText());
+        assertEquals(1, response.path("toolCalls").asInt());
+        assertEquals(3, INPUTS.size());
+        assertFalse(INPUTS.get(1).toString().contains(draft));
+        assertEquals(1, audits.count());
+    }
+
+    @Test
+    void repeatedInternalDraftUsesFallbackAndKeepsVerifiedChoices() throws Exception {
+        Account customer = account(UserRole.CUSTOMER);
+        Order order = order(customer);
+        ticketHelpOffer(order);
+        answer("<think>Need to think more</think>");
+        answer("Per the system instructions, I should run another tool.");
+
+        var response = chat(customer, null, "Can a human check my order?", 200);
+        assertEquals("Choose below if you’d like help preparing a support ticket.", response.path("reply").path("content").asText());
+        assertEquals(order.getId().toString(), response.path("reply").path("ticketHelpOrderId").asText());
+        assertEquals(INPUTS.get(1).path("messages").get(3), INPUTS.get(2).path("messages").get(3));
+        assertEquals(1, audits.count());
+        assertEquals(0, tickets.count());
+    }
+
+    @Test
+    void savedInternalDraftIsHiddenAndNotSentInNewTurns() throws Exception {
+        Account customer = account(UserRole.CUSTOMER);
+        answer("Initial reply");
+        var initial = chat(customer, null, "I need help with my order", 200);
+        long id = initial.path("conversationId").asLong();
+        var saved = messages.findById(initial.path("reply").path("id").asLong()).orElseThrow();
+        saved.setContent("The user keeps repeating the same request. I need to list_orders.");
+        messages.saveAndFlush(saved);
+
+        mvc.perform(get("/agent/conversations/" + id).header("Authorization", bearer(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[1].content").value("I couldn’t finish that reply. Please try again."));
+
+        answer("How can I help?");
+        chat(customer, id, "Let's try again", 200);
+        assertEquals(3, INPUTS.get(1).path("messages").size());
+        assertFalse(INPUTS.get(1).toString().contains("The user keeps repeating"));
+    }
+
+    @Test
     void preparesTicketFromOwnedOfferWithoutCallingProviderOrCreatingTicket() throws Exception {
         Account owner = account(UserRole.CUSTOMER);
         Account other = account(UserRole.CUSTOMER);

@@ -72,6 +72,7 @@ public class ConversationStore {
         int characters = 0;
         for (Message message : recent) {
             if (message.getRole() != MessageRole.USER && message.getRole() != MessageRole.ASSISTANT) { continue; }
+            if (message.getRole() == MessageRole.ASSISTANT && AssistantReplyGuard.isInternalDraft(message.getContent())) { continue; }
             if (characters + message.getContent().length() > 64000) { break; }
             characters += message.getContent().length();
             history.add(Map.of("role", message.getRole() == MessageRole.USER ? "user" : "assistant", "content", message.getContent()));
@@ -180,8 +181,12 @@ public class ConversationStore {
     }
 
     private MessageResponse messageResponse(Message message) {
+        String content = message.getContent();
+        if (message.getRole() == MessageRole.ASSISTANT && AssistantReplyGuard.isInternalDraft(content)) {
+            content = AssistantReplyGuard.UNFINISHED_REPLY;
+        }
         return new MessageResponse(message.getId(), message.getConversation().getId(), message.getRole(),
-                message.getContent(), message.getCreatedAt(), Objects.toString(message.getTicketHelpOrderId(), null));
+                content, message.getCreatedAt(), Objects.toString(message.getTicketHelpOrderId(), null));
     }
 
     public record Turn(Long conversationId, Long userId, String token, List<Map<String, Object>> history) {

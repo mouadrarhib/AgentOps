@@ -280,7 +280,9 @@ HTTP redirects are not followed.
 
 The HTTP client also uses a 10-second connection timeout. Conversation context
 is capped at 64000 characters, tool results at 20000 characters, and final
-assistant content at 20000 characters. Oversized or malformed provider replies,
+assistant content at 20000 characters. Recognizable planning text in the provider’s public reply is withheld.
+The server retries once without adding the rejected draft to the transcript, then uses safe fallback copy if needed.
+Oversized or malformed provider replies,
 duplicate tool-call identifiers, and truncated final responses are rejected.
 
 Add the key to your ignored `.env` file:
@@ -324,10 +326,10 @@ chat turn for that conversation receives 409 while the claim is active.
 The stale-claim interval is:
 
 ```text
-timeoutSeconds × (maxToolRounds + 1) + 60 seconds
+timeoutSeconds × (maxToolRounds + 2) + 60 seconds
 ```
 
-With default settings, the interval is 210 seconds. An expired claim can be
+With default settings, the interval is 240 seconds. An expired claim can be
 replaced when a new turn starts. Processing and final reply persistence check
 the token so a superseded turn cannot complete the newer turn. Cleanup only
 clears a claim when its token still matches.

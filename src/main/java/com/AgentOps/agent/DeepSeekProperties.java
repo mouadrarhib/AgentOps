@@ -13,7 +13,8 @@ public record DeepSeekProperties(String apiKey, @NotNull URI baseUrl, @NotBlank 
         @Min(1) @Max(16) int maxToolCalls, @Min(2) @Max(100) int contextMessages,
         @Min(256) @Max(8192) int maxOutputTokens) {
     public long turnLeaseSeconds() {
-        return (long) timeoutSeconds * (maxToolRounds + 1) + 60;
+        // Include one possible retry for a provider reply containing internal planning.
+        return (long) timeoutSeconds * (maxToolRounds + 2) + 60;
     }
 
     @Override
