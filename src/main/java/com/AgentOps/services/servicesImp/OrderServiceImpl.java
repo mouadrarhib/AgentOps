@@ -86,7 +86,7 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private OrderResponse response(Order order) {
-        return new OrderResponse(order.getId(), order.getCustomer().getId(), order.getStatus(),
+        return new OrderResponse(order.getId(), order.getReference(), order.getCustomer().getId(), order.getStatus(),
                 order.getCreatedAt(), order.getUpdatedAt());
     }
 }

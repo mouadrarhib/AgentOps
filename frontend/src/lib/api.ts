@@ -10,6 +10,7 @@ export type Page<T> = {
 
 export type Order = {
   id: number
+  reference: string
   customerId: number
   status: 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'REFUNDED'
   createdAt: string

@@ -21,5 +21,5 @@ export function OrderDetailPage() {
   const role = useAuth().user?.role
   const staff = role === 'SUPPORT' || role === 'ADMIN'
   if (!Number.isInteger(id) || id <= 0) return <div className="data-state data-error" role="alert">Invalid order ID.</div>
-  return <div className="workspace-page"><Link className="back-link" to="/orders"><ArrowLeft size={17}/> All orders</Link><PageHeader title={`Order #${id}`} description="Order details available to your account."/><DataState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={false}>{query.data && <OrderDetails order={query.data} staff={staff}/>}</DataState></div>
+  return <div className="workspace-page"><Link className="back-link" to="/orders"><ArrowLeft size={17}/> All orders</Link><PageHeader title={query.data ? `Order ${query.data.reference}` : 'Order details'} description="Order details available to your account."/><DataState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={false}>{query.data && <OrderDetails order={query.data} staff={staff}/>}</DataState></div>
 }

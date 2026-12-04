@@ -159,6 +159,8 @@ On macOS/Linux, use `cp .env.example .env` and `./mvnw spring-boot:run`. The def
 
 > **Database setup:** `update` can create the schema for disposable local development. For an existing managed AgentOps schema, apply [V001__agent_approvals.sql](src/main/resources/db/migration/V001__agent_approvals.sql) once before deploying the new backend with `DB_DDL_AUTO=validate` (or `none`). Use your deployment migration tooling or `psql -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V001__agent_approvals.sql` against the target database. The application does not run this script at startup, and the script assumes the existing `users`, `conversations`, and `messages` tables.
 
+Apply [V002__order_references.sql](src/main/resources/db/migration/V002__order_references.sql) to backfill stable order references and generate them for future orders. Customers pick an order by reference when creating a ticket; the ticket API still accepts `orderId`.
+
 ### Frontend access (CORS)
 
 The API accepts browser requests from `http://localhost:5173` by default. Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins (scheme, host, and port) for other frontends, for example `http://localhost:5173,https://app.example.com`. The value is read from the root `.env` file for local runs and passed into the backend by Docker Compose. Restart the backend after changing it.

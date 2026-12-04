@@ -88,7 +88,7 @@ class AgentToolExecutorTests {
 
     @Test
     void successfulToolsUseExistingServiceAndRecordAudit() {
-        when(orders.getOrder(10L)).thenReturn(new OrderResponse(10L, 42L, OrderStatus.PENDING, null, null));
+        when(orders.getOrder(10L)).thenReturn(new OrderResponse(10L, "ORD-1234567890ABCDEF", 42L, OrderStatus.PENDING, null, null));
         assertEquals(ToolResultStatus.SUCCESS, executor.execute(42L, call("get_order", "{\"orderId\":10}")).status());
         verify(audits).record(42L, "get_order", "{\"orderId\":10}", ToolResultStatus.SUCCESS);
     }

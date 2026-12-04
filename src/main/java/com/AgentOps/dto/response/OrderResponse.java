@@ -14,6 +14,8 @@ import lombok.Setter;
 public class OrderResponse {
     private Long id;
 
+    private String reference;
+
     private Long customerId;
 
     private OrderStatus status;

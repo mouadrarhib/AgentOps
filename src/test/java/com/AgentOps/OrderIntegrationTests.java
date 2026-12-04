@@ -37,9 +37,12 @@ class OrderIntegrationTests {
     void customerCanCreateAndReadPersistedOrder() throws Exception {
         Account customer = account(UserRole.CUSTOMER);
         long id = create(customer, "{\"status\":\"DELIVERED\"}");
-        assertEquals(customer.id(), orders.findById(id).orElseThrow().getCustomer().getId());
+        var order = orders.findById(id).orElseThrow();
+        assertEquals(customer.id(), order.getCustomer().getId());
+        assertTrue(order.getReference().matches("ORD-[0-9A-F]{16}"));
         mvc.perform(get("/orders/" + id).header("Authorization", bearer(customer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.reference").value(order.getReference()))
                 .andExpect(jsonPath("$.customerId").value(customer.id()))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
@@ -58,6 +61,7 @@ class OrderIntegrationTests {
         mvc.perform(get("/orders?page=0&size=1").header("Authorization", bearer(customer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.content[0].id").value(newest))
+                .andExpect(jsonPath("$.content[0].reference").value(orders.findById(newest).orElseThrow().getReference()))
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.totalPages").value(2))
                 .andExpect(jsonPath("$.page").value(0));
@@ -142,6 +146,7 @@ class OrderIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated()).andExpect(header().string("Location", startsWith("/orders/")))
                 .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.reference").value(matchesPattern("ORD-[0-9A-F]{16}")))
                 .andReturn().getResponse().getContentAsString();
         return mapper.readTree(result).get("id").asLong();
     }
