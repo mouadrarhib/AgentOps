@@ -237,8 +237,25 @@ tbody tr:hover { background: #173754; }
 .message-page-control { display: flex; justify-content: center; }
 .chat-message { max-width: min(640px,87%); margin: 0 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-message.from-user { margin-left: auto; }
-.chat-message p { padding: 15px 18px; border-radius: 13px; background: #1c3b55; border: 1px solid #3c6078; color: #eefaff; font-size: 14px; line-height: 1.58; margin: 6px 0 0; }
-.chat-message.from-user p { background: #2b305f; border-color: #655f9e; }
+.chat-message > p, .assistant-message { padding: 15px 18px; border-radius: 13px; background: #1c3b55; border: 1px solid #3c6078; color: #eefaff; font-size: 14px; line-height: 1.58; margin: 6px 0 0; }
+.chat-message.from-user > p { background: #2b305f; border-color: #655f9e; }
+.assistant-message { white-space: normal; min-width: 0; }
+.assistant-message > * + * { margin-top: .85em; }
+.assistant-message :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; line-height: 1.3; }
+.assistant-message :is(h1, h2) { font-size: 1.22em; }
+.assistant-message :is(ul, ol) { padding-inline-start: 1.5em; }
+.assistant-message ul { list-style: disc; }
+.assistant-message ol { list-style: decimal; }
+.assistant-message li + li { margin-top: .25em; }
+.assistant-message li > :is(ul, ol) { margin-top: .25em; }
+.assistant-message p { white-space: pre-line; }
+.assistant-message a { color: var(--primary); text-decoration: underline; }
+.assistant-message blockquote { border-inline-start: 3px solid #5b8297; padding-inline-start: .8em; }
+.assistant-message :not(pre) > code { background: #132b40; border-radius: 4px; padding: .1em .3em; }
+.assistant-message pre { background: #132b40; border-radius: 8px; padding: 12px; overflow-x: auto; white-space: pre; }
+.assistant-table { overflow-x: auto; border: 1px solid #3c6078; border-radius: 8px; }
+.assistant-table th { background: #162f46; }
+.assistant-table :is(th, td) { padding: 8px 12px; font-size: 13px; }
 .chat-message.pending { opacity: .7; }
 .message-actions { display: flex; margin-top: 7px; }
 .approval-card { display: grid; gap: 8px; margin-top: 10px; padding: 14px; border: 1px solid #3c6078; border-radius: 13px; background: #152d42; color: #eefaff; white-space: normal; }

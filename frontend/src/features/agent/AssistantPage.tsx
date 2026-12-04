@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/motion/button/base'
 import { DataState, PageHeader, Pager } from '../../components/Workspace'
 import { ApprovalCard } from './ApprovalCard'
+import { AssistantMessage } from './AssistantMessage'
 import { CopyMessageButton } from './CopyMessageButton'
 import { TypingBubble } from './TypingBubble'
 import { api, dateLabel, timeLabel } from '../../lib/api'
@@ -104,6 +105,7 @@ export function AssistantPage() {
               {messages.map(item => <div key={item.id} className={`chat-message ${item.role === 'USER' ? 'from-user' : 'from-agent'}`}>
                 <span className="message-author">{item.role === 'USER' ? 'You' : 'AgentOps'}<time>{timeLabel(item.createdAt)}</time></span>
                 {item.role === 'USER' ? <p>{item.content}</p> : <>
+                  <AssistantMessage content={item.content}/>
                   <p>{item.content}</p>
                   <div className="message-actions"><CopyMessageButton text={item.content}/></div>
                   {detail.data?.approvals?.filter(approval => approval.messageId === item.id).map(approval =>
