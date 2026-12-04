@@ -30,6 +30,8 @@ it('shows the assistant writing indicator while the reply is in flight and clear
 
   const status = await screen.findByRole('status')
   expect(status.textContent).toContain('writing a reply')
+  expect((screen.getByRole('textbox', { name: 'Message AgentOps' }) as HTMLTextAreaElement).value).toBe('')
+  expect(screen.getAllByText('Show my recent orders', { exact: true })).toHaveLength(1)
   const dots = status.querySelectorAll('.typing-dot')
   expect(dots).toHaveLength(3)
   expect(dots[0].closest('.typing-dots')?.getAttribute('aria-hidden')).toBe('true')

@@ -59,9 +59,8 @@ export function AssistantPage() {
     setShowScrollDown(false)
   }
   const send = useMutation({
-    mutationFn: (text: string) => api.chat(text, conversationId),
+    mutationFn: ({ text }: { text: string; draft?: string }) => api.chat(text, conversationId),
     onSuccess: response => {
-      setMessage('')
       setPendingMessage('')
       setLastToolActivity({ conversationId: response.conversationId, count: response.toolCalls })
       void client.invalidateQueries({ queryKey: ['conversations'] })
@@ -72,14 +71,20 @@ export function AssistantPage() {
         setMessagePage(nextLastPage)
       }
     },
-    onError: () => setPendingMessage(''),
+    onError: (_error, action) => {
+      setPendingMessage('')
+      if (action.draft !== undefined) setMessage(action.draft)
+    },
   })
+  function sendMessage(text: string, draft?: string) {
+    if (!text || send.isPending) return
+    if (draft !== undefined) setMessage('')
+    setPendingMessage(text)
+    send.mutate({ text, draft })
+  }
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    const text = message.trim()
-    if (!text || send.isPending) return
-    setPendingMessage(text)
-    send.mutate(text)
+    sendMessage(message.trim(), message)
   }
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() }
