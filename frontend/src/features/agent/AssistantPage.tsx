@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChatCircleDots, Plus, Sparkle } from '@phosphor-icons/react'
+import { ArrowDown, ArrowRight, ArrowUp, ChatCircleDots, Package, Plus, Sparkle, Ticket } from '@phosphor-icons/react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/motion/button/base'
 import { DataState, PageHeader, Pager } from '../../components/Workspace'
@@ -11,7 +11,11 @@ import { TypingBubble } from './TypingBubble'
 import { api, dateLabel, timeLabel } from '../../lib/api'
 import { errorMessage } from '../../lib/http'
 
-const suggestions = ['Show my recent orders', 'List my support tickets', 'Help me create a ticket for an order']
+const suggestions = [
+  { prompt: 'Show my recent orders', detail: 'Find order references and check their status.', icon: Package },
+  { prompt: 'List my support tickets', detail: 'See requests you already have open or resolved.', icon: Ticket },
+  { prompt: 'Help me create a ticket for an order', detail: 'Review a ticket proposal before it’s submitted.', icon: Plus },
+]
 const BOTTOM_THRESHOLD = 32
 
 export function AssistantPage() {
@@ -23,6 +27,7 @@ export function AssistantPage() {
   const [conversationPage, setConversationPage] = useState(0)
   const [messagePage, setMessagePage] = useState(0)
   const threadRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const scrollResetFrame = useRef(0)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [message, setMessage] = useState('')
@@ -88,15 +93,36 @@ export function AssistantPage() {
   }
 
   return <div className="workspace-page assistant-page">
-    <PageHeader title="AI assistant" description="Ask about your orders and support tickets. Backend rules control every action." />
+    <PageHeader title="AI assistant" description="Get help with your orders and support tickets." />
     <div className="assistant-layout">
-      <aside className="conversation-panel" aria-label="Conversations"><div className="conversation-heading"><h2>Conversations</h2><Button size="icon" variant="outline" aria-label="New conversation" onClick={() => chooseConversation()}><Plus size={18}/></Button></div>
+      <aside className="conversation-panel" aria-labelledby="conversation-heading">
+        <div className="conversation-heading">
+          <h2 id="conversation-heading">Conversations</h2>
+          <Button type="button" size="sm" variant="ghost" className="conversation-new" onClick={() => chooseConversation()}>
+            <Plus size={16} aria-hidden="true"/> New chat
+          </Button>
+        </div>
         <DataState loading={conversations.isPending} error={conversations.error} onRetry={() => void conversations.refetch()} empty={conversations.data?.content.length === 0}>
-          {conversations.data?.content.length === 0 ? <p>No conversations yet. Start with a question.</p> : <div className="conversation-list">{conversations.data?.content.map(item => <button key={item.id} type="button" className={`conversation-item${conversationId === item.id ? ' selected' : ''}`} onClick={() => chooseConversation(item.id)}><ChatCircleDots size={19}/><span><strong>Conversation #{item.id}</strong><small>{dateLabel(item.createdAt)}</small></span></button>)}</div>}
+          {conversations.data?.content.length === 0 ? <div className="conversation-empty">
+            <strong>No conversations yet</strong>
+            <p>Your chats will appear here after you send a message.</p>
+          </div> : <ul className="conversation-list">
+            {conversations.data?.content.map(item => <li key={item.id}>
+              <button type="button" className="conversation-item" aria-current={conversationId === item.id ? 'true' : undefined}
+                onClick={() => chooseConversation(item.id)}>
+                <ChatCircleDots size={18} aria-hidden="true"/>
+                <span><strong>Conversation #{item.id}</strong><time dateTime={item.createdAt}>{dateLabel(item.createdAt)}</time></span>
+              </button>
+            </li>)}
+          </ul>}
         </DataState>
         <Pager page={conversationPage} totalPages={conversations.data?.totalPages ?? 0} onChange={setConversationPage}/>
       </aside>
-      <section className="chat-panel" aria-label="Assistant chat"><div className="chat-panel-top"><span className="agent-avatar"><Sparkle size={20} weight="fill"/></span><div><strong>AgentOps assistant</strong><small>Responses use your account's available records</small></div></div>
+      <section className="chat-panel" aria-label="Assistant chat">
+        <div className="chat-panel-top">
+          <Sparkle size={20} weight="fill" aria-hidden="true"/>
+          <strong>{conversationId && !invalidId ? `Conversation #${conversationId}` : 'New conversation'}</strong>
+        </div>
         <div className="chat-viewport">
         <div className="chat-thread" ref={threadRef} aria-live="polite" onScroll={handleThreadScroll}>
           {invalidId ? <div className="data-state data-error" role="alert">Invalid conversation ID.</div> : conversationId ? <DataState loading={detail.isPending} error={detail.error} onRetry={() => void detail.refetch()} empty={messages.length === 0}>
@@ -106,7 +132,6 @@ export function AssistantPage() {
                 <span className="message-author">{item.role === 'USER' ? 'You' : 'AgentOps'}<time>{timeLabel(item.createdAt)}</time></span>
                 {item.role === 'USER' ? <p>{item.content}</p> : <>
                   <AssistantMessage content={item.content}/>
-                  <p>{item.content}</p>
                   <div className="message-actions"><CopyMessageButton text={item.content}/></div>
                   {detail.data?.approvals?.filter(approval => approval.messageId === item.id).map(approval =>
                     <ApprovalCard key={approval.id} approval={approval} conversationId={conversationId}/>)}
@@ -114,16 +139,39 @@ export function AssistantPage() {
               </div>)}
               {lastToolActivity?.conversationId === conversationId && lastToolActivity.count > 0 && <span className="tool-count">{lastToolActivity.count} backend tool {lastToolActivity.count === 1 ? 'call' : 'calls'} in the last reply</span>}
             </>}
-          </DataState> : <div className="chat-empty"><div className="chat-empty-mark"><Sparkle size={32} weight="fill"/></div><h2>Ask AgentOps</h2><p>Find order details, check tickets, or ask for help with a support request. Review and confirm proposed changes in the chat.</p><div className="suggestions">{suggestions.map(text => <button key={text} type="button" onClick={() => setMessage(text)}>{text} <ArrowUp size={15}/></button>)}</div></div>}
+          </DataState> : !send.isPending && <div className="chat-empty">
+            <h2>Ask AgentOps</h2>
+            <p>Choose a starting point or write your own question below.</p>
+            <ul className="suggestions">
+              {suggestions.map(({ prompt, detail, icon: Icon }) => <li key={prompt}>
+                <button type="button" onClick={() => { setMessage(prompt); composerRef.current?.focus() }}>
+                  <Icon size={20} aria-hidden="true"/>
+                  <span><strong>{prompt}</strong><small>{detail}</small></span>
+                  <ArrowRight size={16} aria-hidden="true"/>
+                </button>
+              </li>)}
+            </ul>
+          </div>}
           {send.isPending && <div className="chat-message from-user pending"><span className="message-author">You</span><p>{pendingMessage}</p></div>}
           {send.isPending && <TypingBubble/>}
           {send.error && <div className="chat-error" role="alert"><strong>Could not complete that reply.</strong><p>{errorMessage(send.error)}</p></div>}
         </div>
         {showScrollDown && <button type="button" className="scroll-to-bottom" aria-label="Scroll to latest message" onClick={scrollToLatest}><ArrowDown size={18} weight="bold"/></button>}
         </div>
-        <form className="chat-composer" onSubmit={submit}><label htmlFor="agent-message" className="sr-only">Message AgentOps</label><textarea id="agent-message" rows={2} maxLength={4000} value={message} onChange={event => setMessage(event.target.value)} onKeyDown={handleKeyDown} placeholder="Ask about an order or support ticket…" disabled={send.isPending || invalidId}/><Button type="submit" size="icon" aria-label="Send message" disabled={!message.trim() || send.isPending || invalidId}><ArrowUp size={20} weight="bold"/></Button><small>Enter to send · Shift+Enter for a new line</small></form>
+        <form className="chat-composer" onSubmit={submit}>
+          <label htmlFor="agent-message" className="sr-only">Message AgentOps</label>
+          <textarea ref={composerRef} id="agent-message" rows={2} maxLength={4000} value={message}
+            onChange={event => setMessage(event.target.value)} onKeyDown={handleKeyDown}
+            placeholder="Ask about an order or support ticket…" disabled={send.isPending || invalidId}/>
+          <Button type="submit" aria-label="Send message" disabled={!message.trim() || send.isPending || invalidId}>
+            Send <ArrowUp size={17} weight="bold" aria-hidden="true"/>
+          </Button>
+          <div className="chat-composer-notes">
+            <small>Ticket changes require your confirmation.</small>
+            <small className="chat-shortcuts">Enter to send · Shift+Enter for a new line</small>
+          </div>
+        </form>
       </section>
     </div>
-    <p className="assistant-note">The assistant can look up records. Ticket changes require your confirmation.</p>
   </div>
 }
