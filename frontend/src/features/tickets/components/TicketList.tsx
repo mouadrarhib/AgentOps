@@ -3,9 +3,30 @@ import { Link } from 'react-router-dom'
 import { humanize, type Ticket } from '../../../lib/api'
 import { Pager, StatusBadge } from '../../../components/Workspace'
 
-export function TicketList({ tickets, total, page, totalPages, onPageChange, filtered }: {
-  tickets: Ticket[]; total: number; page: number; totalPages: number; onPageChange: (page: number) => void; filtered: boolean
+export function TicketList({ tickets, page, totalPages, onPageChange, filtered }: {
+  tickets: Ticket[]; page: number; totalPages: number; onPageChange: (page: number) => void; filtered: boolean
 }) {
-  if (!tickets.length) return <div className="data-state"><TicketIcon size={34} className="empty-icon"/><h2>{filtered ? 'No tickets match these filters' : 'No tickets found'}</h2><p>{filtered ? 'Adjust a filter to see more tickets.' : 'Create a ticket for an order when you need help.'}</p><Link to="/tickets/new" className="secondary-link">Create a ticket</Link></div>
-  return <section className="content-panel table-panel"><div className="panel-heading"><h2>Tickets</h2><span>{total} total</span></div><div className="table-scroll"><table><thead><tr><th>Ticket</th><th>Order</th><th>Category</th><th>Status</th><th>Priority</th><th><span className="sr-only">Open</span></th></tr></thead><tbody>{tickets.map(ticket => <tr key={ticket.id}><td data-label="Ticket"><Link className="table-primary" to={`/tickets/${ticket.id}`}>#{ticket.id}</Link></td><td data-label="Order">#{ticket.orderId}</td><td data-label="Category">{humanize(ticket.category)}</td><td data-label="Status"><StatusBadge value={ticket.status}/></td><td data-label="Priority"><StatusBadge value={ticket.priority}/></td><td className="table-action"><Link className="row-arrow" aria-label={`Open ticket ${ticket.id}`} to={`/tickets/${ticket.id}`}><ArrowUpRight size={17}/></Link></td></tr>)}</tbody></table></div><Pager page={page} totalPages={totalPages} onChange={onPageChange}/></section>
+  if (!tickets.length) return <div className="data-state">
+    <TicketIcon size={30} className="empty-icon" aria-hidden="true"/>
+    <h3>{filtered ? 'No tickets match these filters' : 'No tickets yet'}</h3>
+    <p>{filtered ? 'Change or clear the filters to see more tickets.' : 'Create a ticket for an order when you need help.'}</p>
+    {!filtered && <Link to="/tickets/new" className="secondary-link">Create a ticket</Link>}
+  </div>
+  return <>
+    <div className="table-scroll">
+      <table aria-labelledby="ticket-results-heading">
+        <thead><tr>{['Ticket', 'Status', 'Priority', 'Category', 'Order'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{tickets.map(ticket => <tr key={ticket.id}>
+          <td data-label="Ticket"><Link className="table-primary ticket-row-link" to={`/tickets/${ticket.id}`}>
+            Ticket #{ticket.id}<ArrowUpRight size={15} aria-hidden="true"/>
+          </Link></td>
+          <td data-label="Status"><StatusBadge value={ticket.status}/></td>
+          <td data-label="Priority"><StatusBadge value={ticket.priority}/></td>
+          <td data-label="Category">{humanize(ticket.category)}</td>
+          <td data-label="Order"><Link className="ticket-order-link" to={`/orders/${ticket.orderId}`}>Order #{ticket.orderId}</Link></td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <Pager page={page} totalPages={totalPages} onChange={onPageChange}/>
+  </>
 }

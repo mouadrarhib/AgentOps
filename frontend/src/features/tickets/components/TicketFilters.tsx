@@ -3,15 +3,24 @@ import { Button } from '../../../components/motion/button/base'
 import { humanize, ticketCategories, ticketPriorities, ticketStatuses } from '../../../lib/api'
 import type { TicketFilters } from '../types'
 
-export function TicketFiltersBar({ filters, onChange, staff }: {
+export function TicketFiltersBar({ filters, onChange, staff, filtered }: {
   filters: TicketFilters
   onChange: (filters: TicketFilters) => void
   staff: boolean
+  filtered: boolean
 }) {
   const [orderId, setOrderId] = useState('')
   const [customerId, setCustomerId] = useState('')
   const [assignedToId, setAssignedToId] = useState('')
   const [error, setError] = useState('')
+
+  function clearFilters() {
+    setOrderId('')
+    setCustomerId('')
+    setAssignedToId('')
+    setError('')
+    onChange({})
+  }
 
   function applyIds(event: FormEvent) {
     event.preventDefault()
@@ -29,11 +38,12 @@ export function TicketFiltersBar({ filters, onChange, staff }: {
     })
   }
 
-  return <>
+  return <div className="ticket-filter-toolbar" role="group" aria-label="Ticket filters">
     <div className="filter-bar">
       <label>Status<select value={filters.status || ''} onChange={event => onChange({ ...filters, status: (event.target.value || undefined) as TicketFilters['status'] })}><option value="">All statuses</option>{ticketStatuses.map(value => <option key={value} value={value}>{humanize(value)}</option>)}</select></label>
       <label>Category<select value={filters.category || ''} onChange={event => onChange({ ...filters, category: (event.target.value || undefined) as TicketFilters['category'] })}><option value="">All categories</option>{ticketCategories.map(value => <option key={value} value={value}>{humanize(value)}</option>)}</select></label>
       <label>Priority<select value={filters.priority || ''} onChange={event => onChange({ ...filters, priority: (event.target.value || undefined) as TicketFilters['priority'] })}><option value="">All priorities</option>{ticketPriorities.map(value => <option key={value} value={value}>{humanize(value)}</option>)}</select></label>
+      {(filtered || orderId || customerId || assignedToId) && <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>}
     </div>
     {staff && <form className="filter-bar filter-id-form" onSubmit={applyIds} noValidate>
       <label>Order ID<input inputMode="numeric" value={orderId} onChange={event => setOrderId(event.target.value)} placeholder="Any order"/></label>
@@ -43,5 +53,5 @@ export function TicketFiltersBar({ filters, onChange, staff }: {
       <Button type="submit" variant="outline" size="sm">Apply IDs</Button>
       {error && <span className="filter-error" role="alert">{error}</span>}
     </form>}
-  </>
+  </div>
 }

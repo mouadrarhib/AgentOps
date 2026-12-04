@@ -185,6 +185,25 @@ tbody tr:hover { background: #173754; }
 .filter-bar input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px #64e5ef24; }
 .filter-bar .filter-check { display: flex; align-items: center; gap: 8px; padding-top: 22px; }
 .filter-bar .filter-check input { width: 16px; min-height: 16px; accent-color: var(--primary); }
+
+.tickets-page .page-heading .primary-link { min-height: 44px; border-radius: 9px; }
+.ticket-worklist { --ticket-gutter: clamp(14px, 2.5vw, 24px); }
+.ticket-worklist-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 18px var(--ticket-gutter) 0; }
+.ticket-worklist-heading h2 { font-size: 1rem; font-weight: 650; }
+.ticket-worklist-heading span { color: var(--text-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.ticket-filter-toolbar { display: grid; gap: 12px; padding: 14px var(--ticket-gutter) 18px; border-bottom: 1px solid var(--border); }
+.ticket-filter-toolbar .filter-bar { margin: 0; align-items: end; }
+.ticket-filter-toolbar button { min-height: 44px; border-radius: 8px; }
+.ticket-filter-toolbar select, .ticket-filter-toolbar input:not([type="checkbox"]) { font-size: .875rem; font-weight: 500; }
+.ticket-worklist th { background: #11243a; font-size: .75rem; }
+.ticket-worklist :is(th, td) { padding-inline: var(--ticket-gutter); }
+.ticket-worklist td { font-size: .875rem; }
+.ticket-worklist .status-normal, .ticket-worklist .status-low { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
+.ticket-row-link, .ticket-order-link { display: inline-flex; align-items: center; min-height: 28px; gap: 7px; }
+.ticket-order-link { color: var(--text-muted); }
+.ticket-worklist a:hover { text-decoration: underline; text-underline-offset: .2em; color: var(--primary); }
+.ticket-worklist .data-state { background: transparent; border: 0; border-radius: 0; }
+.ticket-worklist .data-state h3 { color: var(--text); font-weight: 650; }
 .filter-id-form { align-items: end; }
 .filter-id-form button { min-height: 42px; }
 .filter-error { align-self: center; color: var(--danger); font-size: 12px; }
@@ -367,6 +386,10 @@ tbody tr:hover { background: #173754; }
   .table-panel .table-action { justify-content: flex-end; border-top: 1px solid #31506d; margin-top: 5px; padding-top: 6px; }
   .table-panel .table-action::before { content: none; }
   .table-panel .pager { padding: 18px 0 2px; justify-content: center; }
+  .ticket-worklist { padding: 0 0 12px; }
+  .ticket-worklist .table-scroll { padding: 12px var(--ticket-gutter) 0; }
+  .ticket-worklist tr { background: transparent; }
+  .ticket-worklist td:first-child { border-bottom: 1px solid var(--border); margin-bottom: 4px; }
   .chat-message { max-width: 95%; }
   .dialog-actions { flex-wrap: wrap; }
 }
