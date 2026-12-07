@@ -14,6 +14,8 @@ import com.AgentOps.repositories.ConversationRepository;
 import com.AgentOps.repositories.MessageRepository;
 import com.AgentOps.services.AgentApprovalService;
 import com.AgentOps.services.TicketService;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -24,7 +26,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -68,14 +69,15 @@ public class ConversationStore {
         save(conversation, MessageRole.USER, request.message(), null);
         List<Message> recent = new ArrayList<>(messages.findByConversation_Id(conversation.getId(),
                 PageRequest.of(0, properties.contextMessages(), Sort.by(Sort.Direction.DESC, "id"))).getContent());
-        List<Map<String, Object>> history = new ArrayList<>();
+        List<org.springframework.ai.chat.messages.Message> history = new ArrayList<>();
         int characters = 0;
         for (Message message : recent) {
             if (message.getRole() != MessageRole.USER && message.getRole() != MessageRole.ASSISTANT) { continue; }
             if (message.getRole() == MessageRole.ASSISTANT && AssistantReplyGuard.isInternalDraft(message.getContent())) { continue; }
             if (characters + message.getContent().length() > 64000) { break; }
             characters += message.getContent().length();
-            history.add(Map.of("role", message.getRole() == MessageRole.USER ? "user" : "assistant", "content", message.getContent()));
+            history.add(message.getRole() == MessageRole.USER ? new UserMessage(message.getContent())
+                    : AssistantMessage.builder().content(message.getContent()).build());
         }
         Collections.reverse(history);
         return new Turn(conversation.getId(), userId, token, history);
@@ -189,6 +191,7 @@ public class ConversationStore {
                 content, message.getCreatedAt(), Objects.toString(message.getTicketHelpOrderId(), null));
     }
 
-    public record Turn(Long conversationId, Long userId, String token, List<Map<String, Object>> history) {
+    public record Turn(Long conversationId, Long userId, String token,
+                       List<org.springframework.ai.chat.messages.Message> history) {
     }
 }

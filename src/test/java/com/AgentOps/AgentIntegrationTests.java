@@ -29,6 +29,7 @@ import org.springframework.data.domain.PageRequest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -75,8 +76,9 @@ class AgentIntegrationTests {
 
     @DynamicPropertySource
     static void provider(DynamicPropertyRegistry registry) {
-        registry.add("agent.deepseek.base-url", () -> "http://127.0.0.1:" + SERVER.getAddress().getPort());
-        registry.add("agent.deepseek.api-key", () -> "test-deepseek-key");
+        registry.add("agent.deepseek.base-url", () -> "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/api/v1/");
+        registry.add("agent.deepseek.api-key", () -> "test-openrouter-key");
+        registry.add("agent.deepseek.model", () -> "openrouter/free");
         registry.add("agent.deepseek.max-tool-rounds", () -> 2);
         registry.add("agent.deepseek.max-tool-calls", () -> 3);
     }
@@ -94,8 +96,10 @@ class AgentIntegrationTests {
         var first = chat(owner, null, "Hello", 200);
         long id = first.get("conversationId").asLong();
         assertEquals("Hello from DeepSeek.", first.get("reply").get("content").asText());
-        assertEquals("Bearer test-deepseek-key", AUTH_HEADERS.getFirst());
-        assertEquals("disabled", INPUTS.getFirst().get("thinking").get("type").asText());
+        assertEquals("Bearer test-openrouter-key", AUTH_HEADERS.getFirst());
+        assertEquals("openrouter/free", INPUTS.getFirst().path("model").asString());
+        assertEquals(2048, INPUTS.getFirst().path("max_tokens").asInt());
+        assertFalse(INPUTS.getFirst().path("stream").asBoolean(false));
         answer("How can I help?");
         chat(owner, id, "Help me with my order", 200);
         assertEquals(4, INPUTS.get(1).get("messages").size());
@@ -501,6 +505,36 @@ class AgentIntegrationTests {
     }
 
     @Test
+    void unsupportedToolTypeRejectsTheWholeBatchBeforeExecution() throws Exception {
+        Account owner = account(UserRole.CUSTOMER);
+        Order order = order(owner);
+        calls(tool("call-1", "get_order", "{\"orderId\":" + order.getId() + "}"),
+                Map.of("id", "call-2", "type", "custom", "custom", Map.of("name", "unknown", "input", "")));
+        chat(owner, null, "Where is my order?", 502);
+        assertEquals(1, INPUTS.size());
+        assertEquals(0L, jdbc.queryForObject("select count(*) from tool_audit where user_id = ?",
+                Long.class, owner.user().getId()));
+    }
+
+    @Test
+    void providerReasoningIsNeitherExposedNorReplayed() throws Exception {
+        Account owner = account(UserRole.CUSTOMER);
+        Order order = order(owner);
+        String reasoning = "private-provider-reasoning";
+        OUTPUTS.add(new StubResponse(200, JSON.writeValueAsString(Map.of("choices", List.of(Map.of(
+                "finish_reason", "tool_calls", "message", Map.of("role", "assistant", "reasoning", reasoning,
+                        "reasoning_details", List.of(Map.of("type", "reasoning.text", "text", reasoning)),
+                        "tool_calls", List.of(tool("call-1", "get_order", "{\"orderId\":" + order.getId() + "}")))))))));
+        OUTPUTS.add(new StubResponse(200, JSON.writeValueAsString(Map.of("choices", List.of(Map.of(
+                "finish_reason", "stop", "message", Map.of("role", "assistant", "content", "The order is pending.",
+                        "reasoning_content", reasoning)))))));
+        var reply = chat(owner, null, "Where is my order?", 200);
+        assertEquals("The order is pending.", reply.path("reply").path("content").asString());
+        assertFalse(INPUTS.get(1).toString().contains(reasoning));
+        assertFalse(reply.toString().contains(reasoning));
+    }
+
+    @Test
     void toolRoundsAreBoundedAndFinalRequestDisablesTools() throws Exception {
         Account owner = account(UserRole.CUSTOMER);
         Order order = order(owner);
@@ -641,13 +675,14 @@ class AgentIntegrationTests {
     private static HttpServer server() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.createContext("/chat/completions", exchange -> {
+            server.createContext("/api/v1/chat/completions", exchange -> {
                 try {
                     INPUTS.add(JSON.readTree(exchange.getRequestBody()));
                     AUTH_HEADERS.add(exchange.getRequestHeaders().getFirst("Authorization"));
                     StubResponse response = OUTPUTS.poll();
                     if (response == null) { response = new StubResponse(500, "No scripted response"); }
-                    byte[] bytes = response.body().getBytes(StandardCharsets.UTF_8);
+                    byte[] bytes = response.status() == 200 ? providerEnvelope(response.body())
+                            : response.body().getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
                     exchange.sendResponseHeaders(response.status(), bytes.length);
                     exchange.getResponseBody().write(bytes);
@@ -656,6 +691,19 @@ class AgentIntegrationTests {
             server.start();
             return server;
         } catch (IOException exception) { throw new ExceptionInInitializerError(exception); }
+    }
+
+    private static byte[] providerEnvelope(String body) {
+        var root = (ObjectNode) JSON.readTree(body);
+        root.put("id", "chatcmpl-agentops-test");
+        root.put("object", "chat.completion");
+        root.put("created", 1);
+        root.put("model", "openrouter/free");
+        var choices = root.path("choices");
+        for (int index = 0; index < choices.size(); index++) {
+            ((ObjectNode) choices.get(index)).put("index", index);
+        }
+        return JSON.writeValueAsBytes(root);
     }
 
     private String bearer(Account account) { return "Bearer " + account.token(); }

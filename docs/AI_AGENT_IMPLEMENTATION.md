@@ -8,7 +8,7 @@ tool execution, and verification. It does not describe planned features as compl
 
 The application now supports:
 
-- Sending a message to DeepSeek and returning a synchronous AI response.
+- Sending a message through an OpenAI-compatible chat provider such as OpenRouter and returning a synchronous AI response.
 - Starting a conversation or continuing an existing conversation.
 - Persisting user messages and completed assistant replies in PostgreSQL.
 - Listing the authenticated user's conversations.
@@ -17,8 +17,8 @@ The application now supports:
 - Persisting ticket approvals and accepting explicit confirmation or rejection from the conversation owner.
 - Recording successful, failed, and denied tool calls in `tool_audit`.
 
-The implementation uses the existing Spring Boot stack, Java's `HttpClient`, and
-Jackson. No additional AI SDK or Maven dependency was added.
+The provider adapter uses Spring AI's `ChatModel`. AgentOps still owns tool
+execution, approvals, and PostgreSQL conversation persistence.
 
 ### Spring Boot 4.2 upgrade
 
@@ -26,8 +26,9 @@ AgentOps uses Java 25, Spring Boot 4.2.0, and Springdoc OpenAPI 3.2.1.
 [Spring Boot’s system requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html)
 include Java 25. [Spring AI 2.1.0’s release POM](https://github.com/spring-projects/spring-ai/blob/v2.1.0/pom.xml)
 uses Boot 4.2.0, which [Spring Initializr](https://start.spring.io/) also pairs
-with Spring AI 2.1.0. AgentOps continues to use its own Java `HttpClient`
-adapter for DeepSeek and OpenRouter; it does not include Spring AI.
+with Spring AI 2.1.0. The Maven BOM pins Spring AI to 2.1.0. AgentOps uses
+`spring-ai-openai` and the matching OpenAI SDK OkHttp transport so the adapter
+can control request deadlines, redirects, retries, and response size.
 
 The Boot parent manages Spring Framework 7.1.0, Spring Security 7.2.0,
 Spring Data 2026.1.0, Hibernate ORM 7.4.15.Final, Jackson 3.1.8 and PostgreSQL
@@ -61,8 +62,9 @@ flowchart TD
     Service --> Security[SecurityHelper]
     Service --> Store[ConversationStore]
     Store --> HistoryDB[(Conversations and messages)]
-    Service --> Provider[DeepSeekClient]
-    Provider --> DeepSeek[DeepSeek Chat Completions API]
+    Service --> Provider[AgentChatModelAdapter]
+    Provider --> Model[Spring AI OpenAiChatModel]
+    Model --> Gateway[OpenRouter Chat Completions API]
     Service --> Executor[AgentToolExecutor]
     Executor --> Business[Existing OrderService and TicketService]
     Business --> BusinessDB[(Orders and tickets)]
@@ -80,7 +82,7 @@ flowchart TD
 | `AgentService` | Define chat, conversation listing, and conversation detail operations. |
 | `AgentServiceImpl` | Coordinate authentication, history, provider requests, tool execution, budgets, and final reply persistence. |
 | `DeepSeekProperties` | Bind and validate environment-backed provider settings and execution limits. |
-| `DeepSeekClient` | Send HTTP requests, parse assistant/tool responses, and translate provider failures into safe API exceptions. |
+| `AgentChatModelAdapter` | Configure the Spring AI model, send schema-only prompts, validate responses, strip provider metadata, and translate failures into safe API exceptions. |
 | `ConversationStore` | Own short database transactions for conversation claims, history, completed replies, and proposal publication. |
 | `AgentToolExecutor` | Define the tool catalog, validate arguments, execute reads, and stage ticket proposals. |
 | `AgentApprovalService` | Publish and retrieve structured proposals, serialize decisions by approval ID, and execute confirmed changes through `TicketService`. |
@@ -200,16 +202,16 @@ these structured fields; assistant text cannot create or trigger a decision cont
 ## 4. Chat execution flow
 
 1. Resolve the authenticated user ID through `SecurityHelper`.
-2. Check that a DeepSeek API key is configured. If not, return 503 before creating
+2. Check that a provider API key is configured. If not, return 503 before creating
    a conversation or saving a new message.
 3. Create an owned conversation or lock and claim an existing owned conversation.
 4. Save the new user message with role `USER`.
 5. Load recent user/assistant history and prepend the server-owned system instructions.
-6. Send a non-streaming request to DeepSeek.
+6. Send a non-streaming `ChatModel` request to the configured gateway.
 7. Validate requested tools, execute reads or stage ticket proposals, audit the
    result, and append it to the in-memory transcript. The provider receives
    `AWAITING_USER_CONFIRMATION` for a staged proposal.
-8. When DeepSeek returns a final answer, save it with role `ASSISTANT` and publish
+8. When the provider returns a final answer, save it with role `ASSISTANT` and publish
    its staged proposals in the same transaction.
 9. Release the conversation's processing claim in `finally`, including on failures.
 
@@ -288,16 +290,28 @@ Rejected raw arguments are not copied into audit summaries. `SUCCESS` for a writ
 tool records successful proposal validation, even if the provider fails before
 publication. The approval row records the decision and mutation receipt.
 
-## 6. DeepSeek integration and configuration
+## 6. Spring AI integration and configuration
 
-`DeepSeekClient` calls `<DEEPSEEK_BASE_URL>/chat/completions` using Java's HTTP client.
-Requests include bearer API authentication, the configured model, conversation
-messages, function schemas when enabled, `stream=false`, `thinking.type=disabled`,
-and the configured output token limit.
+The migration replaces the transport and per-request message mapping first:
+`AgentServiceImpl` assembles Spring AI system, user, assistant, and tool-response
+messages in memory. `AgentChatModelAdapter` submits them to `OpenAiChatModel` at
+`<DEEPSEEK_BASE_URL>/chat/completions`. Configuration keys, database schema,
+REST contracts, and the orchestration loop carry over. No conversation or
+approval data conversion is required.
+
+The adapter sends the existing JSON function schemas without registering any
+Spring AI tool callbacks. `AgentServiceImpl` decides which requested calls to
+forward to `AgentToolExecutor`; any write proposal still requires an
+authenticated approval decision. No Spring AI advisors, chat-memory
+repositories, or tool-execution loops are configured.
 
 The final budget-limited provider request omits tool definitions and sets
-`tool_choice=none`. No automatic application-level retries are performed.
-HTTP redirects are not followed.
+`tool_choice=none`. The client uses non-streaming completions and the configured
+output limit. HTTP redirects and SDK retries are disabled. On OpenRouter the
+adapter requests `reasoning.enabled=false`; on direct DeepSeek it sends
+`thinking.type=disabled`. Regardless of the gateway, only assistant text and
+validated function-call data are allowed into the next turn. Provider reasoning
+fields are neither replayed nor persisted.
 
 | Environment variable | Default | Bounds / purpose |
 | --- | --- | --- |
@@ -310,27 +324,31 @@ HTTP redirects are not followed.
 | `AGENT_MAX_TOOL_CALLS` | `8` | 1–16 total model-requested calls per turn. |
 | `AGENT_CONTEXT_MESSAGES` | `40` | 2–100 recent messages. |
 
-The HTTP client also uses a 10-second connection timeout. Conversation context
+The HTTP client uses a 10-second connection timeout and a configured
+per-request deadline, including the response body. Conversation context
 is capped at 64000 characters, tool results at 20000 characters, and final
 assistant content at 20000 characters. Recognizable planning text in the provider’s public reply is withheld.
 The server retries once without adding the rejected draft to the transcript, then uses safe fallback copy if needed.
 Oversized or malformed provider replies,
 duplicate tool-call identifiers, and truncated final responses are rejected.
 
-Add the key to your ignored `.env` file:
+For OpenRouter, set these values in your ignored `.env` file:
 
 ```dotenv
-DEEPSEEK_API_KEY=replace-with-your-provider-key
+DEEPSEEK_BASE_URL=https://openrouter.ai/api/v1
+DEEPSEEK_MODEL=openrouter/free
+DEEPSEEK_API_KEY=replace-with-your-openrouter-key
 ```
 
 `.env.example` documents the settings; `application.yml` binds them under
 `agent.deepseek`; `compose.yaml` passes them to the backend container.
 Conversation text and authorized tool results are sent to the provider.
 
-Protocol references:
+Protocol references and model selection:
 
-- [DeepSeek Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/)
-- [DeepSeek tool calls](https://api-docs.deepseek.com/guides/tool_calls/)
+- [Spring AI OpenAI Chat](https://docs.spring.io/spring-ai/reference/api/chat/openai-chat.html)
+- [OpenRouter tool calling](https://openrouter.ai/docs/guides/features/tool-calling)
+- [OpenRouter free router](https://openrouter.ai/openrouter/free): available models and provider routes can change. Check tool use and assistant follow-up with the exact model you deploy.
 
 ## 7. Persistence, concurrency, and failure semantics
 
@@ -405,7 +423,7 @@ Existing `GlobalExceptionHandler` returns `ProblemDetail` with
 | 503 | Missing provider key, upstream rate limit, or interrupted provider request. |
 | 504 | Provider request timeout. |
 
-Tool-level errors are ordinarily sent back to DeepSeek inside the tool transcript
+Tool-level errors are ordinarily sent back to the provider inside the tool transcript
 so it can explain the limitation. They do not automatically become the HTTP status
 of a completed chat response. Provider error bodies and API credentials are not
 returned to clients.
@@ -419,9 +437,9 @@ Paths below are relative to the repository root.
 ```text
 src/main/java/com/AgentOps/
   agent/
+    AgentChatModelAdapter.java
     AgentToolExecutor.java
     ConversationStore.java
-    DeepSeekClient.java
     DeepSeekProperties.java
     TicketAction.java
     ToolAuditService.java
@@ -443,6 +461,7 @@ src/main/java/com/AgentOps/
   services/AgentApprovalService.java
   services/servicesImp/AgentServiceImpl.java
 src/test/java/com/AgentOps/
+  agent/AgentChatModelAdapterTests.java
   AgentIntegrationTests.java
   AgentToolExecutorTests.java
 src/main/resources/db/migration/V001__agent_approvals.sql
@@ -479,8 +498,8 @@ after the feature was completed.
 
 ### Integration tests: `AgentIntegrationTests`
 
-These use JWT security, PostgreSQL, and the real HTTP adapter against a local
-scripted DeepSeek-compatible server. They cover:
+These use JWT security, PostgreSQL, and the real Spring AI adapter against a local
+scripted OpenAI-compatible server at `/api/v1/chat/completions`. They cover:
 
 - New and continued conversations, persisted history, and message pagination.
 - Conversation privacy, including against other ADMIN accounts.
@@ -492,7 +511,8 @@ scripted DeepSeek-compatible server. They cover:
 - Atomic rollback of a ticket insert when confirmation fails before recording the outcome.
 - Busy-conversation rejection and expired-claim recovery.
 - Sanitized provider failures and processing-token cleanup.
-- Malformed/truncated responses and upstream rate limits.
+- Malformed/truncated responses, upstream rate limits, and unsupported tool types.
+- Provider reasoning fields being excluded from follow-up requests and public replies.
 - Tool-round limits and final-request tool disabling.
 - Request validation and unauthenticated endpoint rejection.
 - Provider failure after proposal staging leaves no published approvals and no ticket.
@@ -500,8 +520,16 @@ scripted DeepSeek-compatible server. They cover:
 React Testing Library tests cover structured card rendering and both decision
 requests, including the CSRF header and exact 64-bit target IDs.
 
-No live DeepSeek request or paid API call was made. Live account credentials,
-model availability, and actual model answer quality were not verified by these tests.
+`AgentChatModelAdapterTests` also checks that a stalled response body returns
+HTTP 504 without retrying.
+
+A separate live smoke test used OpenRouter's `openrouter/free` model identifier
+with a synthetic prompt, one synthetic tool schema, and a fabricated tool
+result. It received the expected function call and arguments, then submitted
+the tool result and received a final text answer. No conversation data or
+business services were used. This confirms the round trip for the route
+selected during the test; it does not establish compatibility across all
+routes or models. Direct DeepSeek was not tested live.
 
 To rerun with a configured disposable PostgreSQL database:
 
@@ -512,12 +540,12 @@ To rerun with a configured disposable PostgreSQL database:
 To run only the agent tests against that database:
 
 ```powershell
-.\mvnw.cmd -B -ntp "-Dtest=AgentToolExecutorTests,AgentIntegrationTests" test
+.\mvnw.cmd -B -ntp "-Dtest=AgentChatModelAdapterTests,AgentToolExecutorTests,AgentIntegrationTests" test
 ```
 
 Use a disposable database with `DB_DDL_AUTO=create-drop` for verification; these
 settings create and drop the application schema. The local provider stub supplies
-its own test URL and dummy key, so real DeepSeek credentials are not needed.
+its own test URL and dummy key, so real provider credentials are not needed.
 
 ## 11. Current boundaries
 
@@ -531,4 +559,4 @@ its own test URL and dummy key, so real DeepSeek credentials are not needed.
   ticket state; proposals are not conditional on the ticket version seen during chat.
 - Stale claims use the configured recovery interval; this is not a durable background
   job runner that automatically resumes requests after a process restart.
-- Live use requires a configured DeepSeek API key.
+- Live use requires a key for the configured provider and a model that supports function calling.

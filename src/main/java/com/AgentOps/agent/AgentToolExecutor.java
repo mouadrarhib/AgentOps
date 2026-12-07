@@ -9,6 +9,7 @@ import com.AgentOps.services.TicketService;
 import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -61,7 +62,7 @@ public class AgentToolExecutor {
                 .map(Tool::definition).toList();
     }
 
-    public ToolResult execute(Long userId, DeepSeekClient.ToolCall call) {
+    public ToolResult execute(Long userId, ToolCall call) {
         Tool tool = registry.get(call.name());
         if (tool == null) {
             return record(userId, call.name(), "Unknown tool rejected.", ToolResultStatus.DENIED, 403, "This tool is not allowed.");

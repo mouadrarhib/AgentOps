@@ -109,10 +109,12 @@ class AgentToolExecutorTests {
     @Test
     void missingProviderKeyReturnsServiceUnavailableWithoutNetworkCall() {
         var properties = new DeepSeekProperties("", URI.create("https://api.deepseek.com"), "deepseek-flash", 30, 4, 8, 40, 2048);
-        var client = new DeepSeekClient(properties, JsonMapper.builder().build());
+        var client = new AgentChatModelAdapter(properties, JsonMapper.builder().build());
         var failure = assertThrows(com.AgentOps.exceptions.AiProviderException.class, client::requireConfigured);
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, failure.getStatus());
     }
 
-    private DeepSeekClient.ToolCall call(String name, String arguments) { return new DeepSeekClient.ToolCall("call-1", name, arguments); }
+    private org.springframework.ai.chat.messages.AssistantMessage.ToolCall call(String name, String arguments) {
+        return new org.springframework.ai.chat.messages.AssistantMessage.ToolCall("call-1", "function", name, arguments);
+    }
 }

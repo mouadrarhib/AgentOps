@@ -44,9 +44,9 @@ The model selects a *proposed* tool call; it does not query PostgreSQL or change
 
 The React client lives in `frontend/` and calls the existing REST endpoints. The backend remains at the repository root, with its own Maven build, Dockerfile, Compose setup, and CI workflow. Vite proxies API requests during local development; the frontend can be built and deployed independently.
 
-The `/agent/chat` controller delegates to `AgentServiceImpl`. `DeepSeekClient` sends conversation messages and tool definitions to an OpenAI-compatible chat completions endpoint. `AgentToolExecutor` validates each tool call. It runs reads through `OrderService` and `TicketService`, and stages ticket write proposals. The approval service uses the same `TicketService` as the direct REST endpoints.
+The `/agent/chat` controller delegates to `AgentServiceImpl`. `AgentChatModelAdapter` uses Spring AI 2.1.0’s `ChatModel` to send conversation messages and function schemas to an OpenAI-compatible chat completions endpoint. `AgentToolExecutor` validates each requested call. It runs reads through `OrderService` and `TicketService`, and stages ticket write proposals. Confirmations continue to go through the existing approval service and `TicketService`.
 
-The provider URL, model, and key are configurable through `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, and `DEEPSEEK_API_KEY`. The default URL targets DeepSeek. An OpenRouter OpenAI-compatible endpoint can be configured with those settings; compatibility should be checked for the chosen model and endpoint. OpenRouter is a model gateway in this flow; AgentOps runs the business tools.
+For OpenRouter, use the values in `.env.example`: `DEEPSEEK_BASE_URL=https://openrouter.ai/api/v1`, `DEEPSEEK_MODEL=openrouter/free` (or a specific tool-capable OpenRouter model), and `DEEPSEEK_API_KEY` set to your OpenRouter key. These variable names and the DeepSeek defaults when no overrides are supplied are retained for existing installations. Existing OpenRouter setups can keep their current values.
 
 ## How the agent works
 
@@ -100,7 +100,7 @@ This is a first-party JWT API using Spring Security's resource-server components
 | --- | --- |
 | Backend | Java 25, Spring Boot 4.2.0, Spring Web MVC, Spring Data JPA, Bean Validation, Maven Wrapper |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, beUI motion button |
-| AI | Java `HttpClient`, configurable OpenAI-compatible chat completions API, function/tool calling |
+| AI | Spring AI 2.1.0 `ChatModel`, OpenRouter-compatible chat completions, application-controlled tool calling |
 | Identity | Spring Security, HS256 JWT, PBKDF2, persisted refresh sessions, CSRF protection for cookie requests |
 | Data | PostgreSQL 18, JPA entities and repositories |
 | Quality | JUnit/Spring Boot tests, JaCoCo, optional SonarQube, springdoc OpenAPI |

@@ -9,6 +9,10 @@ import com.AgentOps.exceptions.AiProviderException;
 import com.AgentOps.exceptions.BadRequestException;
 import com.AgentOps.helpers.SecurityHelper;
 import com.AgentOps.services.AgentService;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -42,13 +46,13 @@ public class AgentServiceImpl implements AgentService {
             Finish this turn with a customer-facing reply or make the tool call you still need.
             Do not repeat tool calls that already ran or narrate your planning.
             """;
-    private final DeepSeekClient client;
+    private final AgentChatModelAdapter client;
     private final DeepSeekProperties properties;
     private final AgentToolExecutor tools;
     private final ConversationStore store;
     private final SecurityHelper security;
 
-    public AgentServiceImpl(DeepSeekClient client, DeepSeekProperties properties, AgentToolExecutor tools,
+    public AgentServiceImpl(AgentChatModelAdapter client, DeepSeekProperties properties, AgentToolExecutor tools,
                             ConversationStore store, SecurityHelper security) {
         this.client = client;
         this.properties = properties;
@@ -64,8 +68,8 @@ public class AgentServiceImpl implements AgentService {
         client.requireConfigured();
         ConversationStore.Turn turn = store.begin(userId, request);
         try {
-            List<Map<String, Object>> history = new ArrayList<>();
-            history.add(Map.of("role", "system", "content", INSTRUCTIONS));
+            List<Message> history = new ArrayList<>();
+            history.add(new SystemMessage(INSTRUCTIONS));
             history.addAll(turn.history());
             boolean staff = security.hasRole(UserRole.ADMIN) || security.hasRole(UserRole.SUPPORT);
             int totalCalls = 0;
@@ -77,28 +81,28 @@ public class AgentServiceImpl implements AgentService {
                 store.requireActive(turn);
                 List<Map<String, Object>> definitions = round == properties.maxToolRounds() ? List.of() : tools.definitions(staff);
                 var response = client.complete(history, definitions);
-                if (!retriedDraft && response.toolCalls().isEmpty() && AssistantReplyGuard.isInternalDraft(response.content())) {
+                if (!retriedDraft && response.getToolCalls().isEmpty() && AssistantReplyGuard.isInternalDraft(response.getText())) {
                     retriedDraft = true;
                     store.requireActive(turn);
-                    history.set(0, Map.of("role", "system", "content", INSTRUCTIONS + REPLY_CORRECTION));
+                    history.set(0, new SystemMessage(INSTRUCTIONS + REPLY_CORRECTION));
                     response = client.complete(history, definitions);
                 }
-                if (response.toolCalls().isEmpty()) {
+                if (response.getToolCalls().isEmpty()) {
                     CreateTicketRequest ticketHelpOffer = proposals.isEmpty() && ticketHelpOffers.size() == 1
                             ? ticketHelpOffers.iterator().next() : null;
-                    String content = response.content();
+                    String content = response.getText();
                     if (AssistantReplyGuard.isInternalDraft(content)) {
                         content = fallbackReply(proposals, ticketHelpOffer);
                     }
                     return store.finish(turn, content, totalCalls, proposals, ticketHelpOffer);
                 }
-                if (round == properties.maxToolRounds() || totalCalls + response.toolCalls().size() > properties.maxToolCalls()) {
+                if (round == properties.maxToolRounds() || totalCalls + response.getToolCalls().size() > properties.maxToolCalls()) {
                     throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The AI tool limit was reached. Narrow the request and try again.");
                 }
-                var toolMessage = response.toMessage();
-                if (AssistantReplyGuard.isInternalDraft(response.content())) { toolMessage.put("content", null); }
-                history.add(toolMessage);
-                for (var call : response.toolCalls()) {
+                history.add(AssistantReplyGuard.isInternalDraft(response.getText())
+                        ? AssistantMessage.builder().toolCalls(response.getToolCalls()).build() : response);
+                List<ToolResponseMessage.ToolResponse> results = new ArrayList<>();
+                for (var call : response.getToolCalls()) {
                     if (!callIds.add(call.id())) {
                         throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The AI provider reused a tool call identifier.");
                     }
@@ -107,8 +111,9 @@ public class AgentServiceImpl implements AgentService {
                     if (result.proposal() != null) { proposals.add(result.proposal()); }
                     if (result.ticketHelpOffer() != null) { ticketHelpOffers.add(result.ticketHelpOffer()); }
                     totalCalls++;
-                    history.add(Map.of("role", "tool", "tool_call_id", call.id(), "content", result.content()));
+                    results.add(new ToolResponseMessage.ToolResponse(call.id(), call.name(), result.content()));
                 }
+                history.add(ToolResponseMessage.builder().responses(results).build());
             }
             throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The AI tool limit was reached.");
         } finally {
