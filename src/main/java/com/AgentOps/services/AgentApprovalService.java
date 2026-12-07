@@ -88,7 +88,7 @@ public class AgentApprovalService {
         ObjectNode arguments = (ObjectNode) mapper.readTree(approval.getArguments());
         // Keep 64-bit IDs exact when parsed by JavaScript.
         for (String field : List.of("orderId", "ticketId", "assignedToId")) {
-            if (arguments.has(field)) { arguments.put(field, arguments.get(field).asText()); }
+            if (arguments.has(field)) { arguments.put(field, arguments.get(field).asString()); }
         }
         Long result = approval.getResultTicketId();
         return new AgentApprovalResponse(approval.getId(), approval.getReply().getId(), approval.getActionType(),

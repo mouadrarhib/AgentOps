@@ -148,7 +148,7 @@ public class AgentToolExecutor {
                 case "integer" -> value.isIntegralNumber() && value.canConvertToLong()
                         && value.asLong() >= parameter.min() && value.asLong() <= parameter.max();
                 case "boolean" -> value.isBoolean();
-                case "string" -> value.isString() && parameter.values().contains(value.asText());
+                case "string" -> value.isString() && parameter.values().contains(value.asString());
                 default -> false;
             };
             if (!valid) { throw new BadRequestException("Invalid tool argument: " + field.getKey()); }
@@ -165,7 +165,7 @@ public class AgentToolExecutor {
     private int page(JsonNode arguments) { return arguments.has("page") ? arguments.get("page").asInt() : 0; }
     private int size(JsonNode arguments) { return arguments.has("size") ? arguments.get("size").asInt() : 20; }
     private <T extends Enum<T>> T enumeration(JsonNode arguments, String name, Class<T> type) {
-        return arguments.has(name) ? Enum.valueOf(type, arguments.get(name).asText()) : null;
+        return arguments.has(name) ? Enum.valueOf(type, arguments.get(name).asString()) : null;
     }
     private Parameter id() { return integer(1, Long.MAX_VALUE); }
     private Parameter integer(long min, long max) { return new Parameter("integer", min, max, List.of()); }

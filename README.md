@@ -10,7 +10,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/Java-25-5274EF?style=flat-square" alt="Java 25">
-  <img src="https://img.shields.io/badge/Spring%20Boot-4.1.1-5274EF?style=flat-square" alt="Spring Boot 4.1.1">
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-5274EF?style=flat-square" alt="Spring Boot 4.2.0">
   <img src="https://img.shields.io/badge/PostgreSQL-18-5274EF?style=flat-square" alt="PostgreSQL 18">
   <img src="https://img.shields.io/badge/Auth-JWT-5274EF?style=flat-square" alt="JWT authentication">
   <img src="https://img.shields.io/badge/Container-Docker-5274EF?style=flat-square" alt="Docker">
@@ -98,7 +98,7 @@ This is a first-party JWT API using Spring Security's resource-server components
 
 | Layer | Technologies |
 | --- | --- |
-| Backend | Java 25, Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Bean Validation, Maven Wrapper |
+| Backend | Java 25, Spring Boot 4.2.0, Spring Web MVC, Spring Data JPA, Bean Validation, Maven Wrapper |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, beUI motion button |
 | AI | Java `HttpClient`, configurable OpenAI-compatible chat completions API, function/tool calling |
 | Identity | Spring Security, HS256 JWT, PBKDF2, persisted refresh sessions, CSRF protection for cookie requests |
@@ -163,6 +163,8 @@ Apply [V002__order_references.sql](src/main/resources/db/migration/V002__order_r
 
 Apply [V003__ticket_help_offers.sql](src/main/resources/db/migration/V003__ticket_help_offers.sql) to store follow-up choices when the assistant offers ticket help for a verified order.
 Apply [V004__ticket_help_category.sql](src/main/resources/db/migration/V004__ticket_help_category.sql) to store the assistant’s chosen category with the offer. Offers created before this migration fall back to `OTHER`.
+
+The Spring Boot 4.2 upgrade adds no schema migration. Apply only pending AgentOps migrations as needed; see the [upgrade notes](docs/AI_AGENT_IMPLEMENTATION.md#spring-boot-42-upgrade).
 
 ### Frontend access (CORS)
 

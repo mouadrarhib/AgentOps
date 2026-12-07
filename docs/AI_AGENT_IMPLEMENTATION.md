@@ -20,6 +20,38 @@ The application now supports:
 The implementation uses the existing Spring Boot stack, Java's `HttpClient`, and
 Jackson. No additional AI SDK or Maven dependency was added.
 
+### Spring Boot 4.2 upgrade
+
+AgentOps uses Java 25, Spring Boot 4.2.0, and Springdoc OpenAPI 3.2.1.
+[Spring Boot’s system requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html)
+include Java 25. [Spring AI 2.1.0’s release POM](https://github.com/spring-projects/spring-ai/blob/v2.1.0/pom.xml)
+uses Boot 4.2.0, which [Spring Initializr](https://start.spring.io/) also pairs
+with Spring AI 2.1.0. AgentOps continues to use its own Java `HttpClient`
+adapter for DeepSeek and OpenRouter; it does not include Spring AI.
+
+The Boot parent manages Spring Framework 7.1.0, Spring Security 7.2.0,
+Spring Data 2026.1.0, Hibernate ORM 7.4.15.Final, Jackson 3.1.8 and PostgreSQL
+JDBC 42.7.14. Springdoc is pinned independently to its Boot 4.2-compatible
+release.
+
+Spring Security 7.2 configures the existing bearer/cookie token resolver through
+`BearerTokenAuthenticationConverter`. The JWT validation, role mapping, filter
+placement, and cookie CSRF rules are unchanged. Production Jackson 3 tree
+readers use `asString()` in place of the deprecated `asText()` alias, preserving
+existing coercion and tool validation behavior.
+
+Spring MVC 7.1 no longer populates `ProblemDetail.instance` automatically.
+`GlobalExceptionHandler` now adds the request path when `instance` is absent
+so existing error responses keep the same shape.
+
+No database changes are required by Boot 4.2. Existing PostgreSQL installations
+must already have the AgentOps schema and migrations they use. Validate the
+upgrade against a copy with `DB_DDL_AUTO=validate` before replacing a deployed
+instance. The Java 25 Dockerfile and GitHub Actions Java/PostgreSQL versions
+already meet the requirements. If an external deployment configures forwarded
+headers, review the new property names and behavior in the
+[Spring Boot 4.2 release notes](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes#forwarded-headers).
+
 ## 2. Architecture and responsibilities
 
 ```mermaid

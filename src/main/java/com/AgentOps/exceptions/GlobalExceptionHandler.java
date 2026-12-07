@@ -17,8 +17,11 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,7 +119,7 @@ public class GlobalExceptionHandler {
             if (errorResponse.getStatusCode().is5xxServerError()) {
                 return serverProblem(exception, errorResponse.getStatusCode());
             }
-            return withTimestamp(errorResponse.getBody());
+            return withRequestMetadata(errorResponse.getBody());
         }
         return serverProblem(exception, HttpStatus.INTERNAL_SERVER_ERROR);
     }
@@ -127,10 +130,14 @@ public class GlobalExceptionHandler {
     }
 
     private ProblemDetail problem(HttpStatusCode status, String detail) {
-        return withTimestamp(ProblemDetail.forStatusAndDetail(status, detail));
+        return withRequestMetadata(ProblemDetail.forStatusAndDetail(status, detail));
     }
 
-    private ProblemDetail withTimestamp(ProblemDetail problem) {
+    private ProblemDetail withRequestMetadata(ProblemDetail problem) {
+        // Spring MVC 7.1 no longer fills in the request path for a returned ProblemDetail.
+        if (problem.getInstance() == null && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes request) {
+            problem.setInstance(URI.create(request.getRequest().getRequestURI()));
+        }
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }

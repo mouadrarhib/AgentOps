@@ -5,6 +5,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.DispatcherType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -88,14 +89,15 @@ public class SecurityConfig {
         converter.setJwtGrantedAuthoritiesConverter(authorities);
         JwtAuthenticationProvider provider = new JwtAuthenticationProvider(decoder);
         provider.setJwtAuthenticationConverter(converter);
-        BearerTokenAuthenticationFilter tokens = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
-        tokens.setAuthenticationEntryPoint(problems);
-        tokens.setBearerTokenResolver(request -> {
+        BearerTokenAuthenticationConverter requestConverter = new BearerTokenAuthenticationConverter();
+        requestConverter.setBearerTokenResolver(request -> {
             if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) return bearer.resolve(request);
             if (java.util.Set.of("/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/csrf")
                     .contains(request.getRequestURI().substring(request.getContextPath().length()))) return null;
             return AuthCookies.read(request, AuthCookies.ACCESS);
         });
+        BearerTokenAuthenticationFilter tokens = new BearerTokenAuthenticationFilter(new ProviderManager(provider), requestConverter);
+        tokens.setAuthenticationEntryPoint(problems);
         return http.cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfCookies)

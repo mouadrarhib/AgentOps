@@ -94,9 +94,9 @@ public class DeepSeekClient {
             if (!choices.isArray() || choices.isEmpty()) { throw invalidResponse(); }
             JsonNode choice = choices.get(0);
             JsonNode message = choice.path("message");
-            String finish = choice.path("finish_reason").asText();
-            if (!"assistant".equals(message.path("role").asText())) { throw invalidResponse(); }
-            String content = message.path("content").isString() ? message.get("content").asText() : null;
+            String finish = choice.path("finish_reason").asString();
+            if (!"assistant".equals(message.path("role").asString())) { throw invalidResponse(); }
+            String content = message.path("content").isString() ? message.get("content").asString() : null;
             if (content != null && content.length() > 20000) { throw invalidResponse(); }
             List<ToolCall> calls = new ArrayList<>();
             JsonNode rawCalls = message.path("tool_calls");
@@ -105,12 +105,12 @@ public class DeepSeekClient {
                 if (rawCalls.size() > properties.maxToolCalls()) { throw invalidResponse(); }
                 for (JsonNode call : rawCalls) {
                     JsonNode function = call.path("function");
-                    if (!"function".equals(call.path("type").asText()) || !call.path("id").isString()
-                            || call.get("id").asText().isBlank() || call.get("id").asText().length() > 128
-                            || !function.path("name").isString() || !function.get("name").asText().matches("[A-Za-z0-9_-]{1,128}")
+                    if (!"function".equals(call.path("type").asString()) || !call.path("id").isString()
+                            || call.get("id").asString().isBlank() || call.get("id").asString().length() > 128
+                            || !function.path("name").isString() || !function.get("name").asString().matches("[A-Za-z0-9_-]{1,128}")
                             || !function.path("arguments").isString()
-                            || function.get("arguments").asText().length() > 4000) { throw invalidResponse(); }
-                    calls.add(new ToolCall(call.get("id").asText(), function.get("name").asText(), function.get("arguments").asText()));
+                            || function.get("arguments").asString().length() > 4000) { throw invalidResponse(); }
+                    calls.add(new ToolCall(call.get("id").asString(), function.get("name").asString(), function.get("arguments").asString()));
                 }
             }
             if (!calls.isEmpty()) {
