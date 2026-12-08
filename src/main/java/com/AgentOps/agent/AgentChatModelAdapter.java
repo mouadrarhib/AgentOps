@@ -108,6 +108,18 @@ public class AgentChatModelAdapter {
     }
 
     public AssistantMessage complete(List<Message> messages, List<Map<String, Object>> tools) {
+        return complete(messages, tools, properties.maxOutputTokens());
+    }
+
+    public String completeWithoutTools(List<Message> messages, int maxOutputTokens) {
+        AssistantMessage output = complete(messages, List.of(), Math.min(maxOutputTokens, properties.maxOutputTokens()));
+        if (output.hasToolCalls()) {
+            throw invalidResponse();
+        }
+        return output.getText();
+    }
+
+    private AssistantMessage complete(List<Message> messages, List<Map<String, Object>> tools, int maxOutputTokens) {
         requireConfigured();
         // Send schemas only. The model receives no tool callbacks or executable application services.
         Map<String, Object> extra = new LinkedHashMap<>();
@@ -118,7 +130,7 @@ public class AgentChatModelAdapter {
         // Spring AI 2.1 uses the prompt options as-is, without merging model defaults.
         var options = OpenAiChatOptions.builder()
                 .model(properties.model())
-                .maxTokens(properties.maxOutputTokens())
+                .maxTokens(maxOutputTokens)
                 .replayReasoningContent(false)
                 .extraBody(extra)
                 .toolChoice(tools.isEmpty() ? "none" : null)

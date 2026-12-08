@@ -207,7 +207,7 @@ public class KnowledgeService {
         return new KnowledgeCitation(UUID.fromString((String) metadata.get("documentId")),
                 (String) metadata.get("documentName"), (String) metadata.get("source"), (String) metadata.get("category"),
                 ((Number) metadata.get("version")).intValue(), (Integer) metadata.get("page"),
-                ((Number) metadata.get("chunk")).intValue(), document.getText());
+                ((Number) metadata.get("chunk")).intValue(), document.getText(), List.of());
     }
 
     private KnowledgeDocument document(ResultSet row, int rowNum) throws SQLException {

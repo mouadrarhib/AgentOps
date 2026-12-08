@@ -8,6 +8,7 @@ import com.AgentOps.entities.enums.UserRole;
 import com.AgentOps.exceptions.AiProviderException;
 import com.AgentOps.exceptions.BadRequestException;
 import com.AgentOps.helpers.SecurityHelper;
+import com.AgentOps.knowledge.KnowledgeAnswerGenerator;
 import com.AgentOps.services.AgentService;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -54,14 +55,16 @@ public class AgentServiceImpl implements AgentService {
     private final AgentToolExecutor tools;
     private final ConversationStore store;
     private final SecurityHelper security;
+    private final KnowledgeAnswerGenerator knowledgeAnswers;
 
     public AgentServiceImpl(AgentChatModelAdapter client, DeepSeekProperties properties, AgentToolExecutor tools,
-                            ConversationStore store, SecurityHelper security) {
+                            ConversationStore store, SecurityHelper security, KnowledgeAnswerGenerator knowledgeAnswers) {
         this.client = client;
         this.properties = properties;
         this.tools = tools;
         this.store = store;
         this.security = security;
+        this.knowledgeAnswers = knowledgeAnswers;
     }
 
     // Intentionally not transactional: provider requests must not hold database transactions open.
@@ -111,11 +114,8 @@ public class AgentServiceImpl implements AgentService {
                     }
                     store.requireActive(turn);
                     var result = tools.execute(userId, call, request.message());
-                    String content = result.citations().isEmpty()
-                            ? "I couldn’t verify an answer in the knowledge base."
-                            : "These passages from the knowledge base may answer your question:";
-                    // Retrieved text is displayed as evidence. It never enters the model transcript or a tool decision.
-                    return store.finish(turn, content, totalCalls + 1, Set.of(), null, result.citations());
+                    var answer = knowledgeAnswers.answer(request.message(), result.citations());
+                    return store.finish(turn, answer.content(), totalCalls + 1, Set.of(), null, answer.citations());
                 }
                 history.add(AssistantReplyGuard.isInternalDraft(response.getText())
                         ? AssistantMessage.builder().toolCalls(response.getToolCalls()).build() : response);

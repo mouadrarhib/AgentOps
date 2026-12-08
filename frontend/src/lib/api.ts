@@ -42,6 +42,7 @@ export type KnowledgeCitation = {
   page: number | null
   chunk: number
   excerpt: string
+  supportingQuotes?: string[]
 }
 export type Message = {
   id: number

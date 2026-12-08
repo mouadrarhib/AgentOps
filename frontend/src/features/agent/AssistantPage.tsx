@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowRight, ArrowUp, ChatCircleDots, Package, Plus, Sparkle, Ticket } from '@phosphor-icons/react'
+import { ArrowDown, ArrowRight, ArrowUp, Books, ChatCircleDots, Package, Plus, Sparkle, Ticket } from '@phosphor-icons/react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/motion/button/base'
 import { DataState, PageHeader, Pager } from '../../components/Workspace'
@@ -15,6 +15,7 @@ const suggestions = [
   { prompt: 'Show my recent orders', detail: 'Find order references and check their status.', icon: Package },
   { prompt: 'List my support tickets', detail: 'See requests you already have open or resolved.', icon: Ticket },
   { prompt: 'Help me create a ticket for an order', detail: 'Review a ticket proposal before it’s submitted.', icon: Plus },
+  { prompt: 'What is the return policy?', detail: 'Find an answer with sources you can check.', icon: Books },
 ]
 const BOTTOM_THRESHOLD = 32
 
@@ -100,7 +101,7 @@ export function AssistantPage() {
   }
 
   return <div className="workspace-page assistant-page">
-    <PageHeader title="AI assistant" description="Get help with your orders and support tickets." />
+    <PageHeader title="AI assistant" description="Get help with orders, support tickets, and policies." />
     <div className="assistant-layout">
       <aside className="conversation-panel" aria-labelledby="conversation-heading">
         <div className="conversation-heading">
@@ -152,8 +153,8 @@ export function AssistantPage() {
                           onClick={() => sendMessage('No thanks, I don’t want to open a ticket.')}>Not now</Button>
                       </div>
                     </div>}
-                  <div className="message-actions"><CopyMessageButton text={[item.content, ...(item.citations ?? []).map(citation =>
-                    `${citation.documentName} (version ${citation.version}${citation.page != null ? `, page ${citation.page}` : ''}, passage ${citation.chunk})\n${citation.excerpt}`
+                  <div className="message-actions"><CopyMessageButton text={[item.content, ...(item.citations ?? []).map((citation, index) =>
+                    `${index + 1}. ${citation.documentName} (version ${citation.version}${citation.page != null ? `, page ${citation.page}` : ''}, passage ${citation.chunk})\n${citation.excerpt}`
                   )].join('\n\n')}/></div>
                   {detail.data?.approvals?.filter(approval => approval.messageId === item.id).map(approval =>
                     <ApprovalCard key={approval.id} approval={approval} conversationId={conversationId}/>)}
@@ -185,7 +186,7 @@ export function AssistantPage() {
           <label htmlFor="agent-message" className="sr-only">Message AgentOps</label>
           <textarea ref={composerRef} id="agent-message" rows={2} maxLength={4000} value={message}
             onChange={event => setMessage(event.target.value)} onKeyDown={handleKeyDown}
-            placeholder="Ask about an order or support ticket…" disabled={send.isPending || invalidId}/>
+            placeholder="Ask about an order, a support ticket, or a policy…" disabled={send.isPending || invalidId}/>
           <Button type="submit" aria-label="Send message" disabled={!message.trim() || send.isPending || invalidId}>
             Send <ArrowUp size={17} weight="bold" aria-hidden="true"/>
           </Button>

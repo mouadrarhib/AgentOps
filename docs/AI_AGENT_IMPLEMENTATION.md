@@ -549,8 +549,9 @@ its own test URL and dummy key, so real provider credentials are not needed.
 
 ## 11. Current boundaries
 
-- The optional [RAG knowledge base](knowledge-base.md) adds an audited
-  `search_knowledge` tool and server-generated source citations.
+- The optional [RAG knowledge base](knowledge-base.md) adds audited
+  `search_knowledge` retrieval, an isolated tool-free answer call, and validated
+  source citations. Knowledge replies do not enter later tool-enabled prompts.
 - Chat is synchronous; streaming/SSE is not implemented.
 - Ticket and order operations are limited to the documented tools.
 - No conversation deletion, renaming, title generation, search, or sharing was added.

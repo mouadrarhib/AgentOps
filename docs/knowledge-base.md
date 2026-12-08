@@ -2,7 +2,7 @@
 
 AgentOps uses the knowledge base to answer questions about published company
 policies and FAQs. It is optional and uses the same PostgreSQL 18 database as
-the app. OpenRouter still handles chat and tool selection; Spring AI's Gemini
+the app. OpenRouter handles chat, tool selection, and knowledge synthesis; Spring AI's Gemini
 embedding model and `PgVectorStore` handle the knowledge index.
 
 ## Ingestion and retrieval
@@ -27,27 +27,46 @@ embedding model and `PgVectorStore` handle the knowledge index.
    matches in the configured embedding space. Top K, the minimum similarity
    and the minimum number of matches are configurable. Search is audited
    without storing the query or excerpts in the tool audit.
-5. The server replies with sourced passages or explicitly abstains if it
-   cannot verify an answer. Each citation identifies the filename, source,
-   category, version, passage number and, for PDF, page. The cited excerpt is
-   displayed as plain text. Citation snapshots are saved with the reply and
-   remain visible to the conversation owner after the document changes or is
-   deleted.
+5. If retrieval finds enough passages, AgentOps assigns per-request source IDs
+   and makes one isolated call through the existing Spring AI `ChatModel`. The
+   prompt has trusted system instructions and a separate JSON user message with
+   the current question and passage text. It contains no conversation history,
+   business records, source metadata, tool definitions, or callbacks.
+6. The model returns short claims with source IDs and verbatim supporting
+   quotes, or reports insufficient or conflicting evidence. The server checks
+   that each claim cites at least one actual retrieved source and that every
+   quote occurs in the referenced passage. It assigns public citation numbers
+   by first use, then saves the original database citation records with the
+   answer. Sources are collapsed by default; expand one to see its verified
+   supporting quotes, with the full passage available on demand. Older and
+   fallback citations still show the excerpt directly. Source, category,
+   version, passage, and PDF page (when available) remain visible.
+   Existing citation snapshots still work and remain visible to the conversation
+   owner after a document is changed or deleted. No migration is required.
 
-Knowledge replies are **extractive**: the server shows exact passages instead
-of letting a model paraphrase policy. Retrieved text, filenames, and source
-labels are never passed back to the chat model, including in future turns.
-A batch containing knowledge search cannot stage or publish a ticket proposal.
-Ask a separate question to perform a ticket action. Existing business tools,
-approvals, ownership checks, and replay behavior are unchanged.
+Zero matches skip generation. A valid abstention reports that the evidence is
+insufficient or conflicting without presenting it as policy. If the provider
+fails, returns a tool call, or returns malformed or unverifiable citations,
+AgentOps shows the retrieved passages with their sources instead. There is no
+generation retry or second verification call.
+
+Knowledge generation cannot run a business tool, and a knowledge turn never
+publishes a pending ticket proposal, including proposals staged in earlier tool
+rounds of that turn. The evidence and generated knowledge answers are excluded
+from future tool-enabled prompts. Ask a separate question to perform a ticket
+action. Existing approvals, ownership checks, and replay behavior are unchanged.
 
 The library is shared by all authenticated chat users. Only upload material
-those users may see. Text and questions go to the embedding provider, not just
-vectors. Neither lexical nor cosine similarity proves a passage answers the
-question; tune the threshold against relevant and irrelevant examples from
-your own corpus. OpenRouter still chooses when to invoke the knowledge tool;
-the server's grounding and abstention rules apply once it does. Image-only
-PDFs require OCR before upload.
+those users may see. Text and questions go to the embedding provider, and
+retrieved passages and the current question also go to the configured OpenRouter
+route for synthesis. Check the route’s data policy before using real content.
+Citation checks verify provenance, not whether the paraphrase logically follows
+from the quote. Contradiction detection is model-assisted and may miss conflicts,
+especially when retrieval omits a passage. Tune retrieval against examples from
+your corpus and open the excerpts to verify material claims. OpenRouter still
+chooses when to invoke knowledge search, and retrieval uses the current
+question without prior turns, so follow-ups may need to restate the topic.
+Image-only PDFs require OCR before upload.
 
 ## Embedding provider
 
@@ -128,7 +147,7 @@ enable billing.
    [Delivery and tracking FAQ](samples/delivery-faq.md) with source
    `Northstar Outfitters demo handbook` and categories `Returns` and `Delivery`.
    Ask the assistant “How long do I have to return an unused Northstar
-   item?” and inspect the source and version. Ask “What is the Northstar
+   item?” and expand the numbered source to check its version and excerpt. Ask “What is the Northstar
    corporate airline mileage policy?” to try an unsupported question. If a
    semantically unrelated passage is returned, raise the similarity threshold
    and verify the demo queries again.
@@ -147,3 +166,8 @@ has the pgvector extension files installed and allows the test role to create
 the extension. The suite sets up its own knowledge schema and sends no
 requests to Gemini or OpenRouter. The frontend uses `npm test`, `npm run lint`,
 and `npm run build`.
+
+A separate live smoke test sent one fictional passage to the configured free
+OpenRouter route and verified that the answer passed the citation checks.
+This checks one route and prompt; it does not establish quality across the
+different models that the free router may select.

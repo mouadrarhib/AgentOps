@@ -73,11 +73,14 @@ public class ConversationStore {
         int characters = 0;
         for (Message message : recent) {
             if (message.getRole() != MessageRole.USER && message.getRole() != MessageRole.ASSISTANT) { continue; }
-            if (message.getRole() == MessageRole.ASSISTANT && AssistantReplyGuard.isInternalDraft(message.getContent())) { continue; }
-            if (characters + message.getContent().length() > 64000) { break; }
-            characters += message.getContent().length();
-            history.add(message.getRole() == MessageRole.USER ? new UserMessage(message.getContent())
-                    : AssistantMessage.builder().content(message.getContent()).build());
+            // A knowledge answer can paraphrase untrusted evidence; keep it out of future tool-enabled prompts.
+            String content = message.getKnowledgeCitations() != null && !message.getKnowledgeCitations().isEmpty()
+                    ? "I provided excerpts or an answer from the knowledge base." : message.getContent();
+            if (message.getRole() == MessageRole.ASSISTANT && AssistantReplyGuard.isInternalDraft(content)) { continue; }
+            if (characters + content.length() > 64000) { break; }
+            characters += content.length();
+            history.add(message.getRole() == MessageRole.USER ? new UserMessage(content)
+                    : AssistantMessage.builder().content(content).build());
         }
         Collections.reverse(history);
         return new Turn(conversation.getId(), userId, token, history);

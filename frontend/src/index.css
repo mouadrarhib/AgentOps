@@ -221,9 +221,6 @@ tbody tr:hover { background: #173754; }
 .knowledge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .knowledge-actions button[type="submit"] { margin-top: 0; }
 .knowledge-source { display: block; margin-top: 4px; color: var(--text-muted); }
-.knowledge-citations figure { margin: 0; padding: 9px 0; overflow-wrap: anywhere; }
-.knowledge-citations figcaption small { display: block; color: var(--text-muted); }
-.knowledge-citations blockquote { margin: 7px 0 0; }
 .form-panel .check-row { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; margin: 0 0 9px; }
 .check-row input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--primary); }
 
@@ -290,6 +287,19 @@ tbody tr:hover { background: #173754; }
 .assistant-message p { white-space: pre-line; }
 .assistant-message a { color: var(--primary); text-decoration: underline; }
 .assistant-message blockquote { border-inline-start: 3px solid #5b8297; padding-inline-start: .8em; }
+.knowledge-citations { border-top: 1px solid var(--border); padding-top: .8em; overflow-wrap: anywhere; }
+.knowledge-citations h3 { font-size: .875rem; }
+.knowledge-citations ol { margin-top: .35em; }
+.knowledge-citations summary { cursor: pointer; padding-block: .35em; }
+.knowledge-citations summary:hover strong { text-decoration: underline; text-underline-offset: .18em; }
+.knowledge-citations summary small { display: block; color: var(--text-muted); }
+.knowledge-citations blockquote { margin: .3em 0 .6em; padding: .6em .75em; border: 0; border-radius: 8px; background: #132b40; white-space: pre-wrap; }
+.knowledge-citations blockquote p + p { margin-top: .7em; }
+.full-source-passage > summary { color: var(--text-muted); font-size: .8125rem; width: fit-content; }
+.full-source-passage > summary:hover { color: var(--text); }
+.full-source-passage:not([open]) > summary > span:last-child,
+.full-source-passage[open] > summary > span:first-child,
+.full-source-passage[open] + .supporting-quotes { display: none; }
 .assistant-message :not(pre) > code { background: #132b40; border-radius: 4px; padding: .1em .3em; }
 .assistant-message pre { background: #132b40; border-radius: 8px; padding: 12px; overflow-x: auto; white-space: pre; }
 .assistant-table { overflow-x: auto; border: 1px solid #3c6078; border-radius: 8px; }
