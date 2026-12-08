@@ -33,6 +33,9 @@ public class CorsConfig {
         config.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        CorsConfiguration knowledge = new CorsConfiguration(config);
+        knowledge.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        source.registerCorsConfiguration("/api/admin/knowledge/**", knowledge);
         source.registerCorsConfiguration("/**", config);
         return source;
     }

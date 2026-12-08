@@ -10,6 +10,10 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:agentops}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   jpa:
     open-in-view: false
     hibernate:
@@ -33,6 +37,14 @@ security:
     expiration-seconds: ${REFRESH_TOKEN_EXPIRATION_SECONDS:604800}
 
 agent:
+  knowledge:
+    enabled: ${KNOWLEDGE_ENABLED:false}
+    embedding-api-key: ${KNOWLEDGE_EMBEDDING_API_KEY:}
+    embedding-model: ${KNOWLEDGE_EMBEDDING_MODEL:gemini-embedding-001}
+    embedding-timeout-seconds: ${KNOWLEDGE_EMBEDDING_TIMEOUT_SECONDS:15}
+    top-k: ${KNOWLEDGE_TOP_K:4}
+    min-matches: ${KNOWLEDGE_MIN_MATCHES:1}
+    similarity-threshold: ${KNOWLEDGE_SIMILARITY_THRESHOLD:0.68}
   deepseek:
     api-key: ${DEEPSEEK_API_KEY:}
     base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}

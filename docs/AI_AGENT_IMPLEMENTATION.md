@@ -549,8 +549,10 @@ its own test URL and dummy key, so real provider credentials are not needed.
 
 ## 11. Current boundaries
 
+- The optional [RAG knowledge base](knowledge-base.md) adds an audited
+  `search_knowledge` tool and server-generated source citations.
 - Chat is synchronous; streaming/SSE is not implemented.
-- Only the six documented tools are available.
+- Ticket and order operations are limited to the documented tools.
 - No conversation deletion, renaming, title generation, search, or sharing was added.
 - Intermediate tool transcripts and provider reasoning are not stored in message history.
 - Tool audits are associated with users, not linked to conversations by a new foreign key.

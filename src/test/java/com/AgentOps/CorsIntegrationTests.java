@@ -41,6 +41,18 @@ class CorsIntegrationTests {
     }
 
     @Test
+    void allowedFrontendCanReplaceAndDeleteKnowledgeDocuments() throws Exception {
+        for (String method : new String[]{"PUT", "DELETE"}) {
+            mvc.perform(options("/api/admin/knowledge/00000000-0000-0000-0000-000000000001")
+                            .header("Origin", FRONTEND)
+                            .header("Access-Control-Request-Method", method)
+                            .header("Access-Control-Request-Headers", "content-type,x-xsrf-token"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", FRONTEND));
+        }
+    }
+
+    @Test
     void corsHeadersArePresentOnActualResponsesIncludingAuthErrors() throws Exception {
         mvc.perform(get("/health").header("Origin", FRONTEND))
                 .andExpect(status().isOk())

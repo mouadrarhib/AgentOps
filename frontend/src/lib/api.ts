@@ -33,6 +33,16 @@ export type Ticket = {
 export type OrderStatus = Order['status']
 
 export type Conversation = { id: number; userId: number; createdAt: string }
+export type KnowledgeCitation = {
+  documentId: string
+  documentName: string
+  source: string
+  category: string
+  version: number
+  page: number | null
+  chunk: number
+  excerpt: string
+}
 export type Message = {
   id: number
   conversationId: number
@@ -40,6 +50,7 @@ export type Message = {
   content: string
   createdAt: string
   ticketHelpOrderId?: string | null
+  citations?: KnowledgeCitation[]
 }
 export type AgentApproval = {
   id: string

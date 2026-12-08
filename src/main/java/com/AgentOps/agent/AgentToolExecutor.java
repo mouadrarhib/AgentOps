@@ -1,9 +1,11 @@
 package com.AgentOps.agent;
 
 import com.AgentOps.dto.request.*;
+import com.AgentOps.dto.response.KnowledgeCitation;
 import com.AgentOps.entities.enums.*;
 import com.AgentOps.exceptions.ApiException;
 import com.AgentOps.exceptions.BadRequestException;
+import com.AgentOps.knowledge.KnowledgeService;
 import com.AgentOps.services.OrderService;
 import com.AgentOps.services.TicketService;
 import jakarta.validation.Validator;
@@ -19,21 +21,24 @@ import java.util.*;
 
 @Component
 public class AgentToolExecutor {
+    public static final String SEARCH_KNOWLEDGE = "search_knowledge";
     private static final Logger LOGGER = LoggerFactory.getLogger(AgentToolExecutor.class);
     private final OrderService orders;
     private final TicketService tickets;
     private final Validator validator;
     private final ObjectMapper mapper;
     private final ToolAuditService audits;
+    private final KnowledgeService knowledge;
     private final Map<String, Tool> registry;
 
     public AgentToolExecutor(OrderService orders, TicketService tickets, Validator validator,
-                             ObjectMapper mapper, ToolAuditService audits) {
+                             ObjectMapper mapper, ToolAuditService audits, KnowledgeService knowledge) {
         this.orders = orders;
         this.tickets = tickets;
         this.validator = validator;
         this.mapper = mapper;
         this.audits = audits;
+        this.knowledge = knowledge;
         Map<String, Parameter> paging = Map.of("page", integer(0, 10000), "size", integer(1, 20));
         Map<String, Parameter> filters = new LinkedHashMap<>(paging);
         filters.put("status", enumeration(TicketStatus.values()));
@@ -55,6 +60,10 @@ public class AgentToolExecutor {
         add("update_ticket", "Propose updating a ticket. Requires confirmation in the app. SUPPORT/ADMIN only. Use unassign=true to clear assignment.",
                 Map.of("ticketId", id(), "status", enumeration(TicketStatus.values()), "priority", enumeration(TicketPriority.values()),
                         "assignedToId", id(), "unassign", new Parameter("boolean", 0, 0, List.of())), List.of("ticketId"));
+        if (knowledge.enabled()) {
+            add(SEARCH_KNOWLEDGE, "Look up customer-facing company policies and FAQs for the current user question. "
+                    + "Use this alone, without other tools, for policy or FAQ requests.", Map.of(), List.of());
+        }
     }
 
     public List<Map<String, Object>> definitions(boolean staff) {
@@ -63,6 +72,10 @@ public class AgentToolExecutor {
     }
 
     public ToolResult execute(Long userId, ToolCall call) {
+        return execute(userId, call, "");
+    }
+
+    public ToolResult execute(Long userId, ToolCall call, String currentQuestion) {
         Tool tool = registry.get(call.name());
         if (tool == null) {
             return record(userId, call.name(), "Unknown tool rejected.", ToolResultStatus.DENIED, 403, "This tool is not allowed.");
@@ -76,6 +89,15 @@ public class AgentToolExecutor {
             }
             catch (RuntimeException exception) { throw new BadRequestException("Tool arguments must be a JSON object."); }
             validateArguments(tool, arguments);
+            if (SEARCH_KNOWLEDGE.equals(call.name())) {
+                if (currentQuestion.isBlank()) {
+                    throw new BadRequestException("A user question is required for knowledge search.");
+                }
+                summary = "Knowledge search requested.";
+                var citations = knowledge.search(currentQuestion);
+                audits.record(userId, call.name(), summary, ToolResultStatus.SUCCESS);
+                return new ToolResult("", ToolResultStatus.SUCCESS, null, null, citations);
+            }
             summary = mapper.writeValueAsString(arguments);
             Object result = switch (call.name()) {
                 case "get_order" -> orders.getOrder(number(arguments, "orderId"));
@@ -113,7 +135,7 @@ public class AgentToolExecutor {
             String content = mapper.writeValueAsString(Map.of("data", toolData));
             if (content.length() > 20000) { throw new BadRequestException("Tool result is too large. Request a smaller page."); }
             audits.record(userId, call.name(), summary, ToolResultStatus.SUCCESS);
-            return new ToolResult(content, ToolResultStatus.SUCCESS, action, ticketHelpOffer);
+            return new ToolResult(content, ToolResultStatus.SUCCESS, action, ticketHelpOffer, List.of());
         } catch (ApiException exception) {
             ToolResultStatus status = exception.getStatus().value() == 403 || exception.getStatus().value() == 404
                     || exception.getStatus().value() == 401 ? ToolResultStatus.DENIED : ToolResultStatus.FAILURE;
@@ -126,7 +148,8 @@ public class AgentToolExecutor {
 
     private ToolResult record(Long userId, String name, String summary, ToolResultStatus status, int code, String message) {
         audits.record(userId, name, summary, status);
-        return new ToolResult(mapper.writeValueAsString(Map.of("error", Map.of("status", code, "message", message))), status, null, null);
+        return new ToolResult(mapper.writeValueAsString(Map.of("error", Map.of("status", code, "message", message))),
+                status, null, null, List.of());
     }
 
     private TicketAction proposal(TicketAction.Type type, JsonNode arguments) {
@@ -177,7 +200,8 @@ public class AgentToolExecutor {
         registry.put(name, new Tool(name, description, parameters, required));
     }
 
-    public record ToolResult(String content, ToolResultStatus status, TicketAction proposal, CreateTicketRequest ticketHelpOffer) {
+    public record ToolResult(String content, ToolResultStatus status, TicketAction proposal, CreateTicketRequest ticketHelpOffer,
+                             List<KnowledgeCitation> citations) {
     }
     private record Parameter(String type, long min, long max, List<String> values) {
         Map<String, Object> schema() {

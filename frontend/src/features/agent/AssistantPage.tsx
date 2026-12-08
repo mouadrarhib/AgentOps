@@ -138,7 +138,7 @@ export function AssistantPage() {
               {messages.map(item => <div key={item.id} className={`chat-message ${item.role === 'USER' ? 'from-user' : 'from-agent'}`}>
                 <span className="message-author">{item.role === 'USER' ? 'You' : 'AgentOps'}<time>{timeLabel(item.createdAt)}</time></span>
                 {item.role === 'USER' ? <p>{item.content}</p> : <>
-                  <AssistantMessage content={item.content}/>
+                  <AssistantMessage content={item.content} citations={item.citations}/>
                   {item.ticketHelpOrderId && item.id === latestReplyId && messagePage + 1 === detail.data?.totalPages && !send.isPending &&
                     <div className="ticket-help-choices" role="group" aria-label="Support ticket options">
                       <div className="ticket-help-heading">
@@ -152,7 +152,9 @@ export function AssistantPage() {
                           onClick={() => sendMessage('No thanks, I don’t want to open a ticket.')}>Not now</Button>
                       </div>
                     </div>}
-                  <div className="message-actions"><CopyMessageButton text={item.content}/></div>
+                  <div className="message-actions"><CopyMessageButton text={[item.content, ...(item.citations ?? []).map(citation =>
+                    `${citation.documentName} (version ${citation.version}${citation.page != null ? `, page ${citation.page}` : ''}, passage ${citation.chunk})\n${citation.excerpt}`
+                  )].join('\n\n')}/></div>
                   {detail.data?.approvals?.filter(approval => approval.messageId === item.id).map(approval =>
                     <ApprovalCard key={approval.id} approval={approval} conversationId={conversationId}/>)}
                 </>}

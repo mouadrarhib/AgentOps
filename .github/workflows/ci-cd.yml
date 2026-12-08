@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:18-alpine
+        image: pgvector/pgvector:0.8.2-pg18-trixie
         env:
           POSTGRES_DB: agentops_ci
           POSTGRES_USER: postgres
@@ -57,6 +57,21 @@ jobs:
       - name: Run all tests and package the application
         run: sh ./mvnw -B -ntp verify
 
+      - name: Set up Node and npm cache
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Validate the frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run lint
+          npm run build
+
       - name: Upload coverage reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -89,6 +104,14 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      - name: Validate Compose and build the pgvector database image
+        env:
+          DB_PASSWORD: compose-validation-placeholder
+          JWT_SECRET: compose-validation-placeholder
+        run: |
+          docker compose config --quiet
+          docker compose build database
 
       - name: Validate the Docker image build
         uses: docker/build-push-action@v7

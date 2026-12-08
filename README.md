@@ -73,6 +73,7 @@ The orchestration loop has configurable limits for tool rounds and total calls. 
 | `list_tickets` | Filter and page visible tickets | Own | Available |
 | `create_ticket` | Propose opening a ticket for an authorized order | Own order | Available |
 | `update_ticket` | Propose changing status, priority, or assignment | — | Available |
+| `search_knowledge` | Cite published policies and FAQs when the [knowledge base](docs/knowledge-base.md) is enabled | Read | Read |
 
 The customer tool list excludes `update_ticket`; the service layer also checks authorization if a call is attempted. The executor validates arguments and audits the tool outcome. For write tools, a successful tool outcome means the proposal passed validation.
 
@@ -164,13 +165,15 @@ Apply [V002__order_references.sql](src/main/resources/db/migration/V002__order_r
 Apply [V003__ticket_help_offers.sql](src/main/resources/db/migration/V003__ticket_help_offers.sql) to store follow-up choices when the assistant offers ticket help for a verified order.
 Apply [V004__ticket_help_category.sql](src/main/resources/db/migration/V004__ticket_help_category.sql) to store the assistant’s chosen category with the offer. Offers created before this migration fall back to `OTHER`.
 
+Apply [V005__knowledge_citations.sql](src/main/resources/db/migration/V005__knowledge_citations.sql) to add citation storage. If you enable the optional RAG knowledge base, also apply [V006__knowledge_base.sql](src/main/resources/db/migration/V006__knowledge_base.sql). See the [knowledge base guide](docs/knowledge-base.md) for ingestion, configuration, administrator access, and fictional demo documents.
+
 The Spring Boot 4.2 upgrade adds no schema migration. Apply only pending AgentOps migrations as needed; see the [upgrade notes](docs/AI_AGENT_IMPLEMENTATION.md#spring-boot-42-upgrade).
 
 ### Frontend access (CORS)
 
 Local Docker Compose and `.env.example` allow `http://localhost:5173` and the assistant preview at `http://localhost:5174`. For an existing `.env`, add the preview origin to `CORS_ALLOWED_ORIGINS` and recreate the backend container if requests from the preview return 403. For other frontends, set a comma-separated list of exact origins (scheme, host, and port), such as `https://app.example.com`.
 
-Allowed preflights cover the current `GET`, `POST`, and `PATCH` endpoints, plus `Authorization`, `Content-Type`, and `X-XSRF-TOKEN` request headers. The API permits credentials for listed origins and exposes the `Location` response header. CORS does not replace authentication: send a Bearer token, or use `credentials: "include"` for the cookie flow. Cookie-based writes still require a CSRF token. Cookies use `SameSite=Strict`, so a frontend hosted on a different *site* must use Bearer tokens or a same-site deployment.
+Allowed preflights cover `GET`, `POST`, and `PATCH`, plus `PUT` and `DELETE` on the administrator knowledge routes. Request headers include `Authorization`, `Content-Type`, and `X-XSRF-TOKEN`. The API permits credentials for listed origins and exposes the `Location` response header. CORS does not replace authentication: send a Bearer token, or use `credentials: "include"` for the cookie flow. Cookie-based writes still require a CSRF token. Cookies use `SameSite=Strict`, so a frontend hosted on a different *site* must use Bearer tokens or a same-site deployment.
 
 ## API overview
 
@@ -215,13 +218,13 @@ The response above is **illustrative**; IDs, wording, and tool count depend on s
 
 ![CI pipeline: PostgreSQL-backed Maven verify and JaCoCo, optional SonarQube, Docker build validation, conditional Docker Hub publishing](docs/assets/readme/ci-pipeline.svg)
 
-Integration tests need PostgreSQL. With the local database and `.env` configured as above, run:
+Integration tests need a disposable PostgreSQL 18 database with pgvector available. With that test database configured, run:
 
 ```powershell
 .\mvnw.cmd clean verify
 ```
 
-`verify` runs tests, packages the application, and writes JaCoCo reports to `target/site/jacoco/`. The agent tests use a local HTTP stub for the model provider. GitHub Actions runs against a PostgreSQL 18 service on pushes and pull requests to `main`, uploads test and coverage artifacts, and validates a Docker image build. SonarQube analysis runs on non-PR `main` executions when `SONAR_HOST_URL` is configured, and waits for its quality gate. A successful push to `main` publishes `latest` and commit SHA tags to Docker Hub when the required Docker Hub credentials are configured. The workflow does not deploy the image to a running environment.
+`verify` runs tests, packages the application, and writes JaCoCo reports to `target/site/jacoco/`. Agent tests use a local HTTP chat stub and deterministic embeddings. GitHub Actions runs against PostgreSQL 18 with pgvector, tests and builds the frontend, uploads test and coverage artifacts, and validates the backend and Compose database builds. SonarQube analysis runs on non-PR `main` executions when `SONAR_HOST_URL` is configured, and waits for its quality gate. A successful push to `main` publishes `latest` and commit SHA tags to Docker Hub when the required Docker Hub credentials are configured. The workflow does not deploy the image to a running environment.
 
 ## Project layout
 

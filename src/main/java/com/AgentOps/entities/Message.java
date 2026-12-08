@@ -1,13 +1,17 @@
 package com.AgentOps.entities;
 
 import jakarta.persistence.*;
+import com.AgentOps.dto.response.KnowledgeCitation;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import com.AgentOps.entities.enums.MessageRole;
 import com.AgentOps.entities.enums.TicketCategory;
 import java.time.Instant;
+import java.util.List;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Getter
 @Setter
@@ -32,6 +36,10 @@ public class Message extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "ticket_help_category", length = 32, updatable = false)
     private TicketCategory ticketHelpCategory;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "knowledge_citations", columnDefinition = "jsonb", updatable = false)
+    private List<KnowledgeCitation> knowledgeCitations;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

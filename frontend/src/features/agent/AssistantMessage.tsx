@@ -1,7 +1,8 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import type { KnowledgeCitation } from '../../lib/api'
 
-export function AssistantMessage({ content }: { content: string }) {
+export function AssistantMessage({ content, citations }: { content: string; citations?: KnowledgeCitation[] }) {
   return <div className="assistant-message">
     <Markdown
       remarkPlugins={[remarkGfm]}
@@ -15,5 +16,18 @@ export function AssistantMessage({ content }: { content: string }) {
     >
       {content}
     </Markdown>
+    {!!citations?.length && <div className="knowledge-citations" aria-label="Knowledge sources">
+      <ol>
+        {citations.map(citation => <li key={`${citation.documentId}:${citation.version}:${citation.chunk}`}>
+          <figure>
+            <figcaption>
+              <strong>{citation.documentName}</strong>
+              <small>{citation.source} · {citation.category} · Version {citation.version} · {citation.page != null ? `Page ${citation.page} · ` : ''}Passage {citation.chunk}</small>
+            </figcaption>
+            <blockquote>{citation.excerpt}</blockquote>
+          </figure>
+        </li>)}
+      </ol>
+    </div>}
   </div>
 }

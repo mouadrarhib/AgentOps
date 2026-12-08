@@ -1,7 +1,9 @@
 package com.AgentOps.dto.response;
 
 import com.AgentOps.entities.enums.MessageRole;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -23,4 +25,7 @@ public class MessageResponse {
     private Instant createdAt;
 
     private String ticketHelpOrderId;
+
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    private List<KnowledgeCitation> citations;
 }

@@ -216,6 +216,14 @@ tbody tr:hover { background: #173754; }
 .form-panel button[type="submit"] { justify-self: start; margin-top: 10px; }
 .form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px; }
 .form-grid > div { display: grid; }
+.knowledge-page .form-panel { max-width: none; }
+.knowledge-page input[type="file"] { padding-block: 9px; }
+.knowledge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.knowledge-actions button[type="submit"] { margin-top: 0; }
+.knowledge-source { display: block; margin-top: 4px; color: var(--text-muted); }
+.knowledge-citations figure { margin: 0; padding: 9px 0; overflow-wrap: anywhere; }
+.knowledge-citations figcaption small { display: block; color: var(--text-muted); }
+.knowledge-citations blockquote { margin: 7px 0 0; }
 .form-panel .check-row { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; margin: 0 0 9px; }
 .check-row input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--primary); }
 

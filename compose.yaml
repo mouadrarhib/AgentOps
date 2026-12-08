@@ -32,12 +32,21 @@ services:
       AGENT_MAX_TOOL_ROUNDS: ${AGENT_MAX_TOOL_ROUNDS:-4}
       AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-8}
       AGENT_CONTEXT_MESSAGES: ${AGENT_CONTEXT_MESSAGES:-40}
+      KNOWLEDGE_ENABLED: ${KNOWLEDGE_ENABLED:-false}
+      KNOWLEDGE_EMBEDDING_API_KEY: ${KNOWLEDGE_EMBEDDING_API_KEY:-}
+      KNOWLEDGE_EMBEDDING_MODEL: ${KNOWLEDGE_EMBEDDING_MODEL:-gemini-embedding-001}
+      KNOWLEDGE_EMBEDDING_TIMEOUT_SECONDS: ${KNOWLEDGE_EMBEDDING_TIMEOUT_SECONDS:-15}
+      KNOWLEDGE_TOP_K: ${KNOWLEDGE_TOP_K:-4}
+      KNOWLEDGE_MIN_MATCHES: ${KNOWLEDGE_MIN_MATCHES:-1}
+      KNOWLEDGE_SIMILARITY_THRESHOLD: ${KNOWLEDGE_SIMILARITY_THRESHOLD:-0.68}
     depends_on:
       database:
         condition: service_healthy
 
   database:
-    image: postgres:18-alpine
+    image: agentops-postgres-vector:18-alpine
+    build:
+      context: ./docker/pgvector
     restart: unless-stopped
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"

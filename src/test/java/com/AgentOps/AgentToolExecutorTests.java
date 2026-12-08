@@ -5,6 +5,7 @@ import com.AgentOps.dto.request.CreateTicketRequest;
 import com.AgentOps.dto.response.OrderResponse;
 import com.AgentOps.entities.enums.*;
 import com.AgentOps.exceptions.ResourceNotFoundException;
+import com.AgentOps.knowledge.KnowledgeService;
 import com.AgentOps.services.OrderService;
 import com.AgentOps.services.TicketService;
 import jakarta.validation.Validation;
@@ -28,11 +29,12 @@ class AgentToolExecutorTests {
     @Mock OrderService orders;
     @Mock TicketService tickets;
     @Mock ToolAuditService audits;
+    @Mock KnowledgeService knowledge;
     AgentToolExecutor executor;
 
     @BeforeEach
     void setup() {
-        executor = new AgentToolExecutor(orders, tickets, VALIDATORS.getValidator(), JsonMapper.builder().build(), audits);
+        executor = new AgentToolExecutor(orders, tickets, VALIDATORS.getValidator(), JsonMapper.builder().build(), audits, knowledge);
     }
 
     @AfterAll

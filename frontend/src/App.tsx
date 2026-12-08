@@ -8,6 +8,7 @@ import { OverviewPage } from './features/overview/OverviewPage'
 import { OrdersPage, OrderDetailPage } from './features/orders/OrdersPage'
 import { TicketsPage, NewTicketPage, TicketDetailPage } from './features/tickets/TicketsPage'
 import { AssistantPage } from './features/agent/AssistantPage'
+import { AdminKnowledgePage } from './features/knowledge/AdminKnowledgePage'
 import { errorMessage } from './lib/http'
 
 export function ProtectedRoute() {
@@ -32,6 +33,7 @@ export default function App() {
       <Route path="/tickets/:ticketId" element={<TicketDetailPage/>}/>
       <Route path="/assistant" element={<AssistantPage/>}/>
       <Route path="/assistant/:conversationId" element={<AssistantPage/>}/>
+      <Route path="/admin/knowledge" element={<AdminKnowledgePage/>}/>
     </Route>
     <Route path="*" element={<Navigate to="/assistant" replace/>}/>
   </Routes></BrowserRouter></AuthProvider></QueryClientProvider>

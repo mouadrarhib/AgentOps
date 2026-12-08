@@ -42,3 +42,18 @@ it('does not loop when refresh fails', async () => {
   await expect(request('/api/auth/me')).rejects.toMatchObject({ status: 401 })
   expect(fetchMock).toHaveBeenCalledTimes(3)
 })
+
+it('uses cookie CSRF and lets the browser set the multipart upload boundary', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(json({ headerName: 'X-XSRF-TOKEN', token: 'csrf-upload' }))
+    .mockResolvedValueOnce(json({ id: 'document-id' }, 201))
+  vi.stubGlobal('fetch', fetchMock)
+  const document = new FormData()
+  document.set('file', new File(['Returns policy'], 'returns.md'))
+  await request('/api/admin/knowledge', { method: 'POST', body: document })
+  const upload = fetchMock.mock.calls[1][1]
+  expect(upload.credentials).toBe('include')
+  expect(upload.headers.get('X-XSRF-TOKEN')).toBe('csrf-upload')
+  expect(upload.headers.has('Content-Type')).toBe(false)
+  expect(upload.body).toBe(document)
+})

@@ -93,12 +93,13 @@ public class ConversationStore {
     }
 
     @Transactional
-    public AgentChatResponse finish(Turn turn, String content, int toolCalls, Set<TicketAction> actions, CreateTicketRequest ticketHelpOffer) {
+    public AgentChatResponse finish(Turn turn, String content, int toolCalls, Set<TicketAction> actions,
+            CreateTicketRequest ticketHelpOffer, List<KnowledgeCitation> citations) {
         Conversation conversation = ownedForUpdate(turn.conversationId(), turn.userId());
         if (!turn.token().equals(conversation.getProcessingToken())) {
             throw new ConflictException("This conversation turn is no longer active.");
         }
-        return publishReply(conversation, content, toolCalls, actions, ticketHelpOffer);
+        return publishReply(conversation, content, toolCalls, actions, ticketHelpOffer, citations);
     }
 
     @Transactional
@@ -113,12 +114,12 @@ public class ConversationStore {
         tickets.checkCreateTicket(request);
         var action = new TicketAction(TicketAction.Type.CREATE_TICKET, mapper.writeValueAsString(request));
         save(conversation, MessageRole.USER, "Prepare a support ticket draft.", null);
-        return publishReply(conversation, "Your ticket draft is ready. Review it below before submitting.", 0, Set.of(action), null);
+        return publishReply(conversation, "Your ticket draft is ready. Review it below before submitting.", 0, Set.of(action), null, List.of());
     }
 
     private AgentChatResponse publishReply(Conversation conversation, String content, int toolCalls,
-                                           Set<TicketAction> actions, CreateTicketRequest ticketHelpOffer) {
-        Message message = save(conversation, MessageRole.ASSISTANT, content, ticketHelpOffer);
+            Set<TicketAction> actions, CreateTicketRequest ticketHelpOffer, List<KnowledgeCitation> citations) {
+        Message message = save(conversation, MessageRole.ASSISTANT, content, ticketHelpOffer, citations);
         List<AgentApprovalResponse> published = approvals.publish(message, actions);
         clearTurn(conversation);
         return new AgentChatResponse(conversation.getId(), messageResponse(message), toolCalls, published);
@@ -150,10 +151,18 @@ public class ConversationStore {
     }
 
     private Message save(Conversation conversation, MessageRole role, String content, CreateTicketRequest ticketHelpOffer) {
+        return save(conversation, role, content, ticketHelpOffer, List.of());
+    }
+
+    private Message save(Conversation conversation, MessageRole role, String content, CreateTicketRequest ticketHelpOffer,
+            List<KnowledgeCitation> citations) {
         Message message = new Message();
         message.setConversation(conversation);
         message.setRole(role);
         message.setContent(content);
+        if (!citations.isEmpty()) {
+            message.setKnowledgeCitations(citations);
+        }
         if (ticketHelpOffer != null) {
             message.setTicketHelpOrderId(ticketHelpOffer.orderId());
             message.setTicketHelpCategory(ticketHelpOffer.category());
@@ -188,7 +197,7 @@ public class ConversationStore {
             content = AssistantReplyGuard.UNFINISHED_REPLY;
         }
         return new MessageResponse(message.getId(), message.getConversation().getId(), message.getRole(),
-                content, message.getCreatedAt(), Objects.toString(message.getTicketHelpOrderId(), null));
+                content, message.getCreatedAt(), Objects.toString(message.getTicketHelpOrderId(), null), message.getKnowledgeCitations());
     }
 
     public record Turn(Long conversationId, Long userId, String token,
