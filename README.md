@@ -216,6 +216,9 @@ The response above is **illustrative**; IDs, wording, and tool count depend on s
 
 ## Testing and CI/CD
 
+See [AI evaluation](docs/ai-evaluation.md) for the versioned RAG and agent
+scenario suite, deterministic CI reports, and an opt-in live provider run.
+
 ![CI pipeline: PostgreSQL-backed Maven verify and JaCoCo, optional SonarQube, Docker build validation, conditional Docker Hub publishing](docs/assets/readme/ci-pipeline.svg)
 
 Integration tests need a disposable PostgreSQL 18 database with pgvector available. With that test database configured, run:

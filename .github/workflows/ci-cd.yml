@@ -55,7 +55,16 @@ jobs:
           cache: maven
 
       - name: Run all tests and package the application
-        run: sh ./mvnw -B -ntp verify
+        run: sh ./mvnw -B -ntp -Dagentops.eval.enabled=true verify
+
+      - name: Upload offline AI evaluation reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-evaluation-offline
+          path: target/evaluation/offline/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Set up Node and npm cache
         uses: actions/setup-node@v6
