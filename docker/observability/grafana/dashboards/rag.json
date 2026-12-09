@@ -1,0 +1,88 @@
+{
+  "uid": "agentops-rag",
+  "title": "AgentOps · RAG and Retrieval",
+  "tags": ["agentops"],
+  "schemaVersion": 41,
+  "editable": false,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 9, "type": "stat", "title": "Search and answer counts since backend start",
+      "description": "Cumulative counters include the first event even when Prometheus first scraped the series after that event. Absent outcomes have not been observed.",
+      "gridPos": {"x": 0, "y": 0, "w": 14, "h": 5},
+      "options": {"colorMode": "none"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (outcome) (agentops_rag_results_total{job=\"agentops\"})", "instant": true, "range": false, "legendFormat": "search · {{outcome}}"},
+        {"refId": "B", "expr": "sum by (outcome) (agentops_rag_answers_total{job=\"agentops\"})", "instant": true, "range": false, "legendFormat": "answer · {{outcome}}"}
+      ]
+    },
+    {
+      "id": 10, "type": "stat", "title": "Mean query latency since backend start",
+      "description": "Successful calls only. The pgvector search timer excludes query embedding.",
+      "gridPos": {"x": 14, "y": 0, "w": 10, "h": 5},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "options": {"colorMode": "none"},
+      "targets": [
+        {"refId": "A", "expr": "sum(agentops_rag_embedding_seconds_sum{job=\"agentops\",purpose=\"query\",outcome=\"success\"}) / (sum(agentops_rag_embedding_seconds_count{job=\"agentops\",purpose=\"query\",outcome=\"success\"}) > 0)", "instant": true, "range": false, "legendFormat": "query embedding"},
+        {"refId": "B", "expr": "sum(agentops_rag_retrieval_seconds_sum{job=\"agentops\",outcome=\"success\"}) / (sum(agentops_rag_retrieval_seconds_count{job=\"agentops\",outcome=\"success\"}) > 0)", "instant": true, "range": false, "legendFormat": "pgvector search"}
+      ]
+    },
+    {
+      "id": 1, "type": "timeseries", "title": "Embedding and pgvector P95",
+      "description": "Estimated from histogram bucket changes between scrapes. A gap means there were no measurable changes in the rate window.",
+      "gridPos": {"x": 0, "y": 5, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, purpose) (rate(agentops_rag_embedding_seconds_bucket{job=\"agentops\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "embedding · {{purpose}}"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(agentops_rag_retrieval_seconds_bucket{job=\"agentops\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "pgvector"}
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Embedding and pgvector throughput and failures",
+      "gridPos": {"x": 12, "y": 5, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [
+        {"refId": "A", "expr": "sum by (purpose, outcome) (rate(agentops_rag_embedding_seconds_count{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "embedding · {{purpose}} · {{outcome}}"},
+        {"refId": "B", "expr": "sum by (outcome) (rate(agentops_rag_retrieval_seconds_count{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "pgvector · {{outcome}}"}
+      ]
+    },
+    {
+      "id": 3, "type": "heatmap", "title": "Query embedding latency distribution",
+      "gridPos": {"x": 0, "y": 13, "w": 12, "h": 8},
+      "options": {"calculate": false, "yAxis": {"unit": "s"}},
+      "targets": [{"refId": "A", "expr": "sum by (le) (increase(agentops_rag_embedding_seconds_bucket{job=\"agentops\",purpose=\"query\"}[$__rate_interval]))", "format": "heatmap", "legendFormat": "{{le}}"}]
+    },
+    {
+      "id": 4, "type": "heatmap", "title": "pgvector latency distribution",
+      "gridPos": {"x": 12, "y": 13, "w": 12, "h": 8},
+      "options": {"calculate": false, "yAxis": {"unit": "s"}},
+      "targets": [{"refId": "A", "expr": "sum by (le) (increase(agentops_rag_retrieval_seconds_bucket{job=\"agentops\"}[$__rate_interval]))", "format": "heatmap", "legendFormat": "{{le}}"}]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Search results by outcome",
+      "gridPos": {"x": 0, "y": 21, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (outcome) (rate(agentops_rag_results_total{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{outcome}}"}]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Mean retrieved passages per search",
+      "gridPos": {"x": 12, "y": 21, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum(rate(agentops_rag_passages_sum{job=\"agentops\"}[$__rate_interval])) / (sum(rate(agentops_rag_passages_count{job=\"agentops\"}[$__rate_interval])) > 0)", "legendFormat": "passages / search"}]
+    },
+    {
+      "id": 7, "type": "heatmap", "title": "Retrieved similarity scores",
+      "gridPos": {"x": 0, "y": 29, "w": 12, "h": 8},
+      "options": {"calculate": false},
+      "targets": [{"refId": "A", "expr": "sum by (le) (increase(agentops_rag_similarity_bucket{job=\"agentops\"}[$__rate_interval]))", "format": "heatmap", "legendFormat": "{{le}}"}]
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "Answer outcomes and rejected citation sets",
+      "gridPos": {"x": 12, "y": 29, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "expr": "sum by (outcome) (rate(agentops_rag_answers_total{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{outcome}}"},
+        {"refId": "B", "expr": "sum(rate(agentops_rag_invalid_citations_total{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "invalid citations (subset of fallbacks)"}
+      ]
+    }
+  ]
+}

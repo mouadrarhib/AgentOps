@@ -10,6 +10,8 @@ import com.AgentOps.exceptions.BadRequestException;
 import com.AgentOps.helpers.SecurityHelper;
 import com.AgentOps.knowledge.KnowledgeAnswerGenerator;
 import com.AgentOps.services.AgentService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -56,20 +58,35 @@ public class AgentServiceImpl implements AgentService {
     private final ConversationStore store;
     private final SecurityHelper security;
     private final KnowledgeAnswerGenerator knowledgeAnswers;
+    private final MeterRegistry meters;
 
     public AgentServiceImpl(AgentChatModelAdapter client, DeepSeekProperties properties, AgentToolExecutor tools,
-                            ConversationStore store, SecurityHelper security, KnowledgeAnswerGenerator knowledgeAnswers) {
+                            ConversationStore store, SecurityHelper security, KnowledgeAnswerGenerator knowledgeAnswers,
+                            MeterRegistry meters) {
         this.client = client;
         this.properties = properties;
         this.tools = tools;
         this.store = store;
         this.security = security;
         this.knowledgeAnswers = knowledgeAnswers;
+        this.meters = meters;
     }
 
     // Intentionally not transactional: provider requests must not hold database transactions open.
     @Override
     public AgentChatResponse chat(AgentChatRequest request) {
+        Timer.Sample sample = Timer.start(meters);
+        String outcome = "failure";
+        try {
+            var response = chatTurn(request);
+            outcome = "success";
+            return response;
+        } finally {
+            sample.stop(meters.timer("agentops.assistant.response", "outcome", outcome));
+        }
+    }
+
+    private AgentChatResponse chatTurn(AgentChatRequest request) {
         Long userId = security.getCurrentUserId();
         client.requireConfigured();
         ConversationStore.Turn turn = store.begin(userId, request);
@@ -93,6 +110,7 @@ public class AgentServiceImpl implements AgentService {
                     history.set(0, new SystemMessage(INSTRUCTIONS + REPLY_CORRECTION));
                     response = client.complete(history, definitions);
                 }
+                tools.recordSelections(response.getToolCalls());
                 if (response.getToolCalls().isEmpty()) {
                     CreateTicketRequest ticketHelpOffer = proposals.isEmpty() && ticketHelpOffers.size() == 1
                             ? ticketHelpOffers.iterator().next() : null;

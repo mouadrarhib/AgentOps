@@ -9,6 +9,7 @@ import com.AgentOps.security.AuthCookies;
 import com.AgentOps.services.AuthSessionService;
 import com.AgentOps.services.servicesImp.TicketServiceImpl;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.Cookie;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
@@ -54,11 +55,12 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"agent.knowledge.enabled=true", "agent.knowledge.embedding-api-key=test-embedding-key",
-        "agent.knowledge.top-k=2"})
+        "agent.knowledge.top-k=2", "security.observability.password=local-test-monitor-password-32-characters"})
 @AutoConfigureMockMvc
 @Transactional
 @Sql(scripts = {"/db/migration/V005__knowledge_citations.sql", "/db/migration/V006__knowledge_base.sql"},
@@ -70,6 +72,7 @@ class AgentIntegrationTests {
     private static final List<JsonNode> INPUTS = Collections.synchronizedList(new ArrayList<>());
     private static final List<String> AUTH_HEADERS = Collections.synchronizedList(new ArrayList<>());
     private static final HttpServer SERVER = server();
+    private static final String MONITOR_PASSWORD = "local-test-monitor-password-32-characters";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired UserRepository users;
@@ -83,6 +86,7 @@ class AgentIntegrationTests {
     @Autowired AgentApprovalRepository approvals;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager entityManager;
+    @Autowired MeterRegistry meters;
     @MockitoSpyBean TicketServiceImpl ticketService;
     @MockitoBean(name = "knowledgeEmbeddingModel") EmbeddingModel embeddings;
 
@@ -102,6 +106,53 @@ class AgentIntegrationTests {
 
     @AfterAll
     static void stopProvider() { SERVER.stop(0); }
+
+    @Test
+    void monitoringEndpointsRequireDedicatedCredentialsAndExposeOnlySanitizedMetrics() throws Exception {
+        var admin = account(UserRole.ADMIN);
+        for (String path : List.of("/actuator/health", "/actuator/prometheus")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).with(httpBasic("agentops-monitor", "wrong"))).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).header("Authorization", bearer(admin))).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(get("/agent/conversations").with(httpBasic("agentops-monitor", MONITOR_PASSWORD)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/env").with(httpBasic("agentops-monitor", MONITOR_PASSWORD)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/health").with(httpBasic("agentops-monitor", MONITOR_PASSWORD)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.components").doesNotExist());
+
+        var tokens = meters.counter("agentops.ai.tokens", "purpose", "tool_selection", "type", "total");
+        double before = tokens.count();
+        calls(tool("private-call-id", "unregistered_private_tool", "{}"));
+        OUTPUTS.add(new StubResponse(200, """
+                {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Private answer marker"}}],
+                "usage":{"prompt_tokens":17,"completion_tokens":6,"total_tokens":23}}
+                """));
+        long id = chat(admin, null, "Private prompt marker", 200).path("conversationId").asLong();
+        mvc.perform(get("/agent/conversations/" + id).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk());
+        assertEquals(before + 23, tokens.count());
+        mvc.perform(get("/actuator/prometheus").with(httpBasic("agentops-monitor", MONITOR_PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("http_server_requests_seconds_bucket"),
+                        containsString("jvm_memory_used_bytes"),
+                        containsString("hikaricp_connections_active"),
+                        containsString("agentops_ai_request_seconds_bucket"),
+                        containsString("agentops_assistant_response_seconds_bucket"),
+                        containsString("agentops_tool_selection_total{tool=\"unknown\"}"),
+                        containsString("agentops_tool_execution_seconds_count{outcome=\"denied\",tool=\"unknown\"}"),
+                        containsString("uri=\"/agent/conversations/{conversationId}\""),
+                        not(containsString("uri=\"/agent/conversations/" + id + "\"")),
+                        not(containsString("unregistered_private_tool")),
+                        not(containsString("private-call-id")),
+                        not(containsString("Private prompt marker")),
+                        not(containsString("Private answer marker")),
+                        not(containsString("test-openrouter-key")),
+                        not(containsString("gen_ai_client_operation")))));
+    }
 
     @Test
     void chatPersistsHistoryAndContinuesOwnedConversation() throws Exception {
@@ -372,6 +423,7 @@ class AgentIntegrationTests {
                 UUID.fromString(expired));
         // Clear the managed proposal so the endpoint sees the value that a separate request would load.
         entityManager.clear();
+        assertEquals(1, meters.get("agentops.approval.expired").gauge().value());
         assertEquals("EXPIRED", decide(owner, expired, "confirm").get("status").asText());
         assertEquals(ApprovalStatus.EXPIRED, approvals.findById(UUID.fromString(expired)).orElseThrow().getStatus());
         assertEquals("EXPIRED", decide(owner, expired, "reject").get("status").asText());
@@ -435,6 +487,12 @@ class AgentIntegrationTests {
     void concurrentConfirmationsReturnSameCommittedTicket() throws Exception {
         Account owner = account(UserRole.CUSTOMER);
         Order order = order(owner);
+        var proposed = meters.counter("agentops.approval.events", "outcome", "proposed");
+        var approved = meters.counter("agentops.approval.events", "outcome", "approved");
+        var repeated = meters.counter("agentops.approval.events", "outcome", "repeated_confirmation");
+        double priorProposed = proposed.count();
+        double priorApproved = approved.count();
+        double priorRepeated = repeated.count();
         try {
             String id = proposeCreate(owner, order);
             var ready = new CyclicBarrier(2);
@@ -447,6 +505,9 @@ class AgentIntegrationTests {
             }
             assertEquals(1, tickets.findAll().stream().filter(ticket -> ticket.getOrder().getId().equals(order.getId())).count());
             assertEquals(ApprovalStatus.APPROVED, approvals.findById(UUID.fromString(id)).orElseThrow().getStatus());
+            assertEquals(priorProposed + 1, proposed.count());
+            assertEquals(priorApproved + 1, approved.count());
+            assertEquals(priorRepeated + 1, repeated.count());
         } finally {
             cleanUpCommittedAccount(owner, order);
         }
@@ -457,6 +518,10 @@ class AgentIntegrationTests {
     void failureAfterTicketInsertRollsBackMutationAndDecision() throws Exception {
         Account owner = account(UserRole.CUSTOMER);
         Order order = order(owner);
+        var failures = meters.counter("agentops.approval.events", "outcome", "execution_failure");
+        var approved = meters.counter("agentops.approval.events", "outcome", "approved");
+        double priorFailures = failures.count();
+        double priorApproved = approved.count();
         try {
             String id = proposeCreate(owner, order);
             doAnswer(invocation -> {
@@ -469,6 +534,8 @@ class AgentIntegrationTests {
             var pending = approvals.findById(UUID.fromString(id)).orElseThrow();
             assertEquals(ApprovalStatus.PENDING, pending.getStatus());
             assertNull(pending.getResultTicketId());
+            assertEquals(priorFailures + 1, failures.count());
+            assertEquals(priorApproved, approved.count());
             doCallRealMethod().when(ticketService).createTicket(any());
             assertEquals("APPROVED", decide(owner, id, "confirm").get("status").asText());
             assertEquals(1, tickets.findAll().stream().filter(ticket -> ticket.getOrder().getId().equals(order.getId())).count());
@@ -700,6 +767,16 @@ class AgentIntegrationTests {
         deterministicEmbeddings();
         String passage = "Returns are accepted within 21 days.";
         upload(admin, "returns.md", passage, 201);
+        var invalidCitations = meters.counter("agentops.rag.invalid.citations");
+        var fallbacks = meters.counter("agentops.rag.answers", "outcome", "extractive_fallback");
+        var retrievals = meters.timer("agentops.rag.retrieval", "outcome", "success");
+        var queryEmbeddings = meters.timer("agentops.rag.embedding", "purpose", "query", "outcome", "success");
+        var limited = meters.timer("agentops.ai.request", "purpose", "rag_generation", "outcome", "rate_limited");
+        double priorInvalid = invalidCitations.count();
+        double priorFallbacks = fallbacks.count();
+        long priorRetrievals = retrievals.count();
+        long priorEmbeddings = queryEmbeddings.count();
+        long priorLimited = limited.count();
 
         calls(tool("unknown-source", "search_knowledge", "{}"));
         knowledgeAnswer("You have 90 days.", "S9", passage);
@@ -717,6 +794,11 @@ class AgentIntegrationTests {
         OUTPUTS.add(new StubResponse(429, "upstream-debug-secret"));
         assertKnowledgeFallback(chat(owner, null, "How long are returns accepted?", 200), passage);
         assertEquals(10, INPUTS.size()); // No retries or extra verification-model calls.
+        assertEquals(priorInvalid + 2, invalidCitations.count());
+        assertEquals(priorFallbacks + 5, fallbacks.count());
+        assertEquals(priorRetrievals + 5, retrievals.count());
+        assertEquals(priorEmbeddings + 5, queryEmbeddings.count());
+        assertEquals(priorLimited + 1, limited.count());
     }
 
     private void assertKnowledgeFallback(JsonNode reply, String passage) {

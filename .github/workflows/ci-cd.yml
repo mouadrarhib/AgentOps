@@ -118,8 +118,16 @@ jobs:
         env:
           DB_PASSWORD: compose-validation-placeholder
           JWT_SECRET: compose-validation-placeholder
+          OBSERVABILITY_PASSWORD: compose-validation-placeholder-only
+          GRAFANA_ADMIN_PASSWORD: compose-validation-placeholder-only
         run: |
           docker compose config --quiet
+          docker compose --profile observability config --quiet
+          docker compose --profile observability run --no-deps --rm --entrypoint /bin/promtool prometheus \
+            check config /etc/prometheus/prometheus.yml
+          for dashboard in docker/observability/grafana/dashboards/*.json; do
+            python3 -m json.tool "$dashboard" > /dev/null
+          done
           docker compose build database
 
       - name: Validate the Docker image build

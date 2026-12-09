@@ -4,6 +4,7 @@ import com.AgentOps.agent.AgentChatModelAdapter;
 import com.AgentOps.agent.AssistantReplyGuard;
 import com.AgentOps.dto.response.KnowledgeCitation;
 import com.AgentOps.exceptions.AiProviderException;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.stereotype.Component;
@@ -44,15 +45,17 @@ public class KnowledgeAnswerGenerator {
 
     private final AgentChatModelAdapter model;
     private final ObjectMapper mapper;
+    private final MeterRegistry meters;
 
-    public KnowledgeAnswerGenerator(AgentChatModelAdapter model, ObjectMapper mapper) {
+    public KnowledgeAnswerGenerator(AgentChatModelAdapter model, ObjectMapper mapper, MeterRegistry meters) {
         this.model = model;
         this.mapper = mapper;
+        this.meters = meters;
     }
 
     public Answer answer(String question, List<KnowledgeCitation> passages) {
         if (passages.isEmpty()) {
-            return new Answer(INSUFFICIENT, List.of());
+            return recordAnswer("abstained", new Answer(INSUFFICIENT, List.of()));
         }
 
         Map<String, KnowledgeCitation> sources = new LinkedHashMap<>();
@@ -70,12 +73,17 @@ public class KnowledgeAnswerGenerator {
                     DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(output);
             Answer answer = validate(response, sources);
             if (answer != null) {
-                return answer;
+                return recordAnswer(answer.citations().isEmpty() ? "abstained" : "generated", answer);
             }
         } catch (AiProviderException | JacksonException exception) {
             // A failed model call or malformed response must not replace the retrieved evidence.
         }
-        return new Answer(EXTRACTIVE, List.copyOf(passages));
+        return recordAnswer("extractive_fallback", new Answer(EXTRACTIVE, List.copyOf(passages)));
+    }
+
+    private Answer recordAnswer(String outcome, Answer answer) {
+        meters.counter("agentops.rag.answers", "outcome", outcome).increment();
+        return answer;
     }
 
     private Answer validate(JsonNode response, Map<String, KnowledgeCitation> sources) {
@@ -110,20 +118,20 @@ public class KnowledgeAnswerGenerator {
             }
             JsonNode references = claim.path("sources");
             if (references.isEmpty() || references.size() > sources.size()) {
-                return null;
+                return invalidCitation();
             }
             var cited = new LinkedHashSet<String>();
             List<String> numbers = new ArrayList<>();
             for (JsonNode reference : references) {
                 if (!reference.isObject() || reference.size() != 2 || !reference.path("id").isString()
                         || !reference.path("quote").isString()) {
-                    return null;
+                    return invalidCitation();
                 }
                 String id = reference.path("id").asString();
                 String quote = reference.path("quote").asString();
                 KnowledgeCitation source = sources.get(id);
                 if (source == null || quote.strip().length() < 12 || !source.excerpt().contains(quote) || !cited.add(id)) {
-                    return null;
+                    return invalidCitation();
                 }
                 var citation = citedSources.computeIfAbsent(id,
                         key -> new CitedSource(citedSources.size() + 1, new LinkedHashSet<>()));
@@ -136,6 +144,11 @@ public class KnowledgeAnswerGenerator {
                 .map(entry -> sources.get(entry.getKey()).withSupportingQuotes(List.copyOf(entry.getValue().quotes())))
                 .toList();
         return new Answer(String.join("\n\n", paragraphs), citations);
+    }
+
+    private Answer invalidCitation() {
+        meters.counter("agentops.rag.invalid.citations").increment();
+        return null;
     }
 
     private String escapeMarkdown(String text) {

@@ -8,6 +8,8 @@ import com.AgentOps.exceptions.BadRequestException;
 import com.AgentOps.knowledge.KnowledgeService;
 import com.AgentOps.services.OrderService;
 import com.AgentOps.services.TicketService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,16 +31,18 @@ public class AgentToolExecutor {
     private final ObjectMapper mapper;
     private final ToolAuditService audits;
     private final KnowledgeService knowledge;
+    private final MeterRegistry meters;
     private final Map<String, Tool> registry;
 
     public AgentToolExecutor(OrderService orders, TicketService tickets, Validator validator,
-                             ObjectMapper mapper, ToolAuditService audits, KnowledgeService knowledge) {
+                             ObjectMapper mapper, ToolAuditService audits, KnowledgeService knowledge, MeterRegistry meters) {
         this.orders = orders;
         this.tickets = tickets;
         this.validator = validator;
         this.mapper = mapper;
         this.audits = audits;
         this.knowledge = knowledge;
+        this.meters = meters;
         Map<String, Parameter> paging = Map.of("page", integer(0, 10000), "size", integer(1, 20));
         Map<String, Parameter> filters = new LinkedHashMap<>(paging);
         filters.put("status", enumeration(TicketStatus.values()));
@@ -76,6 +80,29 @@ public class AgentToolExecutor {
     }
 
     public ToolResult execute(Long userId, ToolCall call, String currentQuestion) {
+        Timer.Sample sample = Timer.start(meters);
+        ToolResultStatus status = ToolResultStatus.FAILURE;
+        try {
+            var result = executeTool(userId, call, currentQuestion);
+            status = result.status();
+            return result;
+        } finally {
+            sample.stop(meters.timer("agentops.tool.execution", "tool", metricTool(call),
+                    "outcome", status.name().toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    public void recordSelections(List<ToolCall> calls) {
+        for (ToolCall call : calls) {
+            meters.counter("agentops.tool.selection", "tool", metricTool(call)).increment();
+        }
+    }
+
+    private String metricTool(ToolCall call) {
+        return registry.containsKey(call.name()) ? call.name() : "unknown";
+    }
+
+    private ToolResult executeTool(Long userId, ToolCall call, String currentQuestion) {
         Tool tool = registry.get(call.name());
         if (tool == null) {
             return record(userId, call.name(), "Unknown tool rejected.", ToolResultStatus.DENIED, 403, "This tool is not allowed.");

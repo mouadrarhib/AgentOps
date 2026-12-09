@@ -1,0 +1,57 @@
+{
+  "uid": "agentops-ai-provider",
+  "title": "AgentOps · AI Provider",
+  "tags": ["agentops"],
+  "schemaVersion": 41,
+  "editable": false,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "LLM requests by purpose and outcome",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 7},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (purpose, outcome) (rate(agentops_ai_request_seconds_count{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{purpose}} · {{outcome}}"}]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "LLM error share",
+      "description": "Failed, timed out, or rate-limited provider calls divided by all provider calls. No value is plotted when there is no traffic.",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 7},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}},
+      "targets": [{"refId": "A", "expr": "(sum by (purpose) (rate(agentops_ai_request_seconds_count{job=\"agentops\",outcome!=\"success\"}[$__rate_interval])) or 0 * sum by (purpose) (rate(agentops_ai_request_seconds_count{job=\"agentops\"}[$__rate_interval]))) / (sum by (purpose) (rate(agentops_ai_request_seconds_count{job=\"agentops\"}[$__rate_interval])) > 0)", "legendFormat": "{{purpose}}"}]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "LLM and assistant response P95",
+      "gridPos": {"x": 0, "y": 7, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, purpose) (rate(agentops_ai_request_seconds_bucket{job=\"agentops\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "LLM · {{purpose}}"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(agentops_assistant_response_seconds_bucket{job=\"agentops\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "assistant turn"}
+      ]
+    },
+    {
+      "id": 4, "type": "heatmap", "title": "LLM latency distribution",
+      "gridPos": {"x": 12, "y": 7, "w": 12, "h": 8},
+      "options": {"calculate": false, "yAxis": {"unit": "s"}},
+      "targets": [{"refId": "A", "expr": "sum by (le) (increase(agentops_ai_request_seconds_bucket{job=\"agentops\"}[$__rate_interval]))", "format": "heatmap", "legendFormat": "{{le}}"}]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Provider-reported tokens per second",
+      "gridPos": {"x": 0, "y": 15, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (type) (rate(agentops_ai_tokens_total{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{type}}"}]
+    },
+    {
+      "id": 6, "type": "stat", "title": "Provider-reported tokens in selected range",
+      "description": "Prometheus estimates the counter increase from scrape samples. Total is the provider-reported total, so don't add it to input and output.",
+      "gridPos": {"x": 12, "y": 15, "w": 12, "h": 8},
+      "options": {"colorMode": "none"},
+      "targets": [{"refId": "A", "expr": "sum by (type) (increase(agentops_ai_tokens_total{job=\"agentops\"}[$__range]))", "instant": true, "range": false, "legendFormat": "{{type}}"}]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Assistant turns by outcome",
+      "gridPos": {"x": 0, "y": 23, "w": 24, "h": 7},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (outcome) (rate(agentops_assistant_response_seconds_count{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{outcome}}"}]
+    }
+  ]
+}

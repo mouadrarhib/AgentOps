@@ -34,7 +34,8 @@ class AgentToolExecutorTests {
 
     @BeforeEach
     void setup() {
-        executor = new AgentToolExecutor(orders, tickets, VALIDATORS.getValidator(), JsonMapper.builder().build(), audits, knowledge);
+        executor = new AgentToolExecutor(orders, tickets, VALIDATORS.getValidator(), JsonMapper.builder().build(),
+                audits, knowledge, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
     @AfterAll
@@ -111,7 +112,8 @@ class AgentToolExecutorTests {
     @Test
     void missingProviderKeyReturnsServiceUnavailableWithoutNetworkCall() {
         var properties = new DeepSeekProperties("", URI.create("https://api.deepseek.com"), "deepseek-flash", 30, 4, 8, 40, 2048);
-        var client = new AgentChatModelAdapter(properties, JsonMapper.builder().build());
+        var client = new AgentChatModelAdapter(properties, JsonMapper.builder().build(),
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         var failure = assertThrows(com.AgentOps.exceptions.AiProviderException.class, client::requireConfigured);
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, failure.getStatus());
     }

@@ -5,6 +5,8 @@ import com.AgentOps.exceptions.AiProviderException;
 import com.AgentOps.exceptions.BadRequestException;
 import com.AgentOps.exceptions.ConflictException;
 import com.AgentOps.exceptions.ResourceNotFoundException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.EmbeddedDocument;
@@ -41,15 +43,17 @@ public class KnowledgeService {
     private final TransactionTemplate transactions;
     private final ObjectProvider<EmbeddingModel> embeddings;
     private final ObjectProvider<PgVectorStore> vectors;
+    private final MeterRegistry meters;
 
     public KnowledgeService(KnowledgeProperties properties, JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
             @Qualifier("knowledgeEmbeddingModel") ObjectProvider<EmbeddingModel> embeddings,
-            @Qualifier("knowledgeVectorStore") ObjectProvider<PgVectorStore> vectors) {
+            @Qualifier("knowledgeVectorStore") ObjectProvider<PgVectorStore> vectors, MeterRegistry meters) {
         this.properties = properties;
         this.jdbc = jdbc;
         this.transactions = new TransactionTemplate(transactionManager);
         this.embeddings = embeddings;
         this.vectors = vectors;
+        this.meters = meters;
     }
 
     public boolean enabled() {
@@ -117,6 +121,7 @@ public class KnowledgeService {
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM knowledge_documents WHERE embedding_space = ?)
                 """, Boolean.class, properties.embeddingSpace()))) {
+            recordRetrieval("no_index", 0);
             return List.of();
         }
         String boundedQuery = question.codePoints().limit(1000).collect(StringBuilder::new,
@@ -124,11 +129,38 @@ public class KnowledgeService {
         var filter = new FilterExpressionBuilder().eq("embeddingSpace", properties.embeddingSpace()).build();
         var request = SearchRequest.builder().query(boundedQuery).topK(properties.topK())
                 .similarityThreshold(properties.similarityThreshold()).filterExpression(filter).build();
-        List<Document> documents = vectors.getObject().similaritySearch(embedBatch(List.of(boundedQuery)).getFirst(), request);
+        float[] queryVector = embedBatch(List.of(boundedQuery), "query").getFirst();
+        List<Document> documents = retrieve(queryVector, request);
+        for (Document document : documents) {
+            Double score = document.getScore();
+            if (score != null && Double.isFinite(score) && score >= 0) {
+                meters.summary("agentops.rag.similarity").record(score);
+            }
+        }
         if (documents.size() < properties.minMatches()) {
+            recordRetrieval(documents.isEmpty() ? "empty" : "below_minimum", documents.size());
             return List.of();
         }
-        return documents.stream().map(this::citation).toList();
+        var citations = documents.stream().map(this::citation).toList();
+        recordRetrieval("matched", documents.size());
+        return citations;
+    }
+
+    private List<Document> retrieve(float[] queryVector, SearchRequest request) {
+        Timer.Sample sample = Timer.start(meters);
+        String outcome = "failure";
+        try {
+            var documents = vectors.getObject().similaritySearch(queryVector, request);
+            outcome = "success";
+            return documents;
+        } finally {
+            sample.stop(meters.timer("agentops.rag.retrieval", "outcome", outcome));
+        }
+    }
+
+    private void recordRetrieval(String outcome, int count) {
+        meters.counter("agentops.rag.results", "outcome", outcome).increment();
+        meters.summary("agentops.rag.passages").record(count);
     }
 
     private KnowledgeDocument persist(KnowledgeDocument upload, Integer expectedVersion, String hash, List<EmbeddedDocument> chunks) {
@@ -158,7 +190,7 @@ public class KnowledgeService {
         List<EmbeddedDocument> embedded = new ArrayList<>(chunks.size());
         for (int start = 0; start < chunks.size(); start += EMBEDDING_BATCH_SIZE) {
             var batch = chunks.subList(start, Math.min(chunks.size(), start + EMBEDDING_BATCH_SIZE));
-            var values = embedBatch(batch.stream().map(KnowledgeExtraction.Chunk::content).toList());
+            var values = embedBatch(batch.stream().map(KnowledgeExtraction.Chunk::content).toList(), "ingest");
             for (int index = 0; index < batch.size(); index++) {
                 var chunk = batch.get(index);
                 var metadata = new HashMap<String, Object>(Map.of(
@@ -175,17 +207,25 @@ public class KnowledgeService {
         return embedded;
     }
 
-    private List<float[]> embedBatch(List<String> texts) {
-        List<float[]> generated;
+    private List<float[]> embedBatch(List<String> texts, String purpose) {
+        Timer.Sample sample = Timer.start(meters);
+        String outcome = "failure";
         try {
-            generated = embeddings.getObject().embed(texts);
-        } catch (RuntimeException exception) {
-            throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The knowledge embedding provider is unavailable.");
+            List<float[]> generated;
+            try {
+                generated = embeddings.getObject().embed(texts);
+            } catch (RuntimeException exception) {
+                throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The knowledge embedding provider is unavailable.");
+            }
+            if (generated == null || generated.size() != texts.size()
+                    || generated.stream().anyMatch(vector -> !validVector(vector))) {
+                throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The knowledge embedding provider returned invalid vectors.");
+            }
+            outcome = "success";
+            return generated;
+        } finally {
+            sample.stop(meters.timer("agentops.rag.embedding", "purpose", purpose, "outcome", outcome));
         }
-        if (generated == null || generated.size() != texts.size() || generated.stream().anyMatch(vector -> !validVector(vector))) {
-            throw new AiProviderException(HttpStatus.BAD_GATEWAY, "The knowledge embedding provider returned invalid vectors.");
-        }
-        return generated;
     }
 
     private boolean validVector(float[] vector) {

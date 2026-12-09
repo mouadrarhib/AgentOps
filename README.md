@@ -148,6 +148,8 @@ $bytes = New-Object byte[] 32
 
 Place the printed value in `JWT_SECRET` in `.env`. Compose starts PostgreSQL and the backend, publishes the API on `localhost:8080` and PostgreSQL on `localhost:5433` by default, and waits for the database health check. `GET /health` returns `{"status":"UP"}` as a liveness response; it does not test the database or AI provider.
 
+For local metrics and four provisioned Grafana dashboards, see [Local observability](docs/observability.md).
+
 ### Option B · local Java and PostgreSQL
 
 Install **JDK 25** and PostgreSQL. Create a database named `agentops`, then copy `.env.example` to `.env` and set `DB_PASSWORD` and `JWT_SECRET`. The template sets `DB_DDL_AUTO=update` for local development; the application default is `none` if unset. Run from the repository root:

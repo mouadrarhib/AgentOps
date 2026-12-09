@@ -1,0 +1,62 @@
+{
+  "uid": "agentops-tools-approvals",
+  "title": "AgentOps · Tools and Human Approval",
+  "tags": ["agentops"],
+  "schemaVersion": 41,
+  "editable": false,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Tool selection rate",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (tool) (rate(agentops_tool_selection_total{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{tool}}"}]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Tool execution rate by outcome",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (tool, outcome) (rate(agentops_tool_execution_seconds_count{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{tool}} · {{outcome}}"}]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Tool selection and execution P95",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(agentops_ai_request_seconds_bucket{job=\"agentops\",purpose=\"tool_selection\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "LLM selection round"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(agentops_tool_execution_seconds_bucket{job=\"agentops\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "execute · {{tool}}"}
+      ]
+    },
+    {
+      "id": 4, "type": "heatmap", "title": "Tool execution latency distribution",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "options": {"calculate": false, "yAxis": {"unit": "s"}},
+      "targets": [{"refId": "A", "expr": "sum by (le) (increase(agentops_tool_execution_seconds_bucket{job=\"agentops\"}[$__rate_interval]))", "format": "heatmap", "legendFormat": "{{le}}"}]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Tool failure and denial share",
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}},
+      "targets": [
+        {"refId": "A", "expr": "(sum(rate(agentops_tool_execution_seconds_count{job=\"agentops\",outcome=\"failure\"}[$__rate_interval])) or 0 * sum(rate(agentops_tool_execution_seconds_count{job=\"agentops\"}[$__rate_interval]))) / (sum(rate(agentops_tool_execution_seconds_count{job=\"agentops\"}[$__rate_interval])) > 0)", "legendFormat": "failure"},
+        {"refId": "B", "expr": "(sum(rate(agentops_tool_execution_seconds_count{job=\"agentops\",outcome=\"denied\"}[$__rate_interval])) or 0 * sum(rate(agentops_tool_execution_seconds_count{job=\"agentops\"}[$__rate_interval]))) / (sum(rate(agentops_tool_execution_seconds_count{job=\"agentops\"}[$__rate_interval])) > 0)", "legendFormat": "denied"}
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Approval events per second",
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (outcome) (rate(agentops_approval_events_total{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "{{outcome}}"}]
+    },
+    {
+      "id": 7, "type": "stat", "title": "Retained expired approvals (including undecided)",
+      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 6},
+      "targets": [{"refId": "A", "expr": "agentops_approval_expired{job=\"agentops\"}", "instant": true, "range": false}]
+    },
+    {
+      "id": 8, "type": "stat", "title": "Approval events since backend start",
+      "description": "Cumulative event counts include the first event even when Prometheus first scraped the series after that event. Use the rate chart for activity within the selected time range.",
+      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 6},
+      "options": {"colorMode": "none"},
+      "targets": [{"refId": "A", "expr": "sum by (outcome) (agentops_approval_events_total{job=\"agentops\"})", "instant": true, "range": false, "legendFormat": "{{outcome}}"}]
+    }
+  ]
+}

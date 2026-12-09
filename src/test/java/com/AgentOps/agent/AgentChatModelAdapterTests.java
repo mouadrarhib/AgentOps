@@ -2,6 +2,7 @@ package com.AgentOps.agent;
 
 import com.AgentOps.exceptions.AiProviderException;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.http.HttpStatus;
@@ -47,13 +48,15 @@ class AgentChatModelAdapterTests {
         server.start();
         var properties = new DeepSeekProperties("test-key", URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                 "test-model", 2, 1, 1, 2, 256);
-        var client = new AgentChatModelAdapter(properties, JsonMapper.builder().build());
+        var meters = new SimpleMeterRegistry();
+        var client = new AgentChatModelAdapter(properties, JsonMapper.builder().build(), meters);
         try {
             var failure = assertThrows(AiProviderException.class,
                     () -> client.complete(List.of(new UserMessage("Test prompt")), List.of()));
             assertEquals(HttpStatus.GATEWAY_TIMEOUT, failure.getStatus());
             assertEquals("The AI provider timed out.", failure.getMessage());
             assertEquals(1, requests.get());
+            assertEquals(1, meters.get("agentops.ai.request").tags("purpose", "reply", "outcome", "timeout").timer().count());
         } finally {
             release.countDown();
             server.stop(0);

@@ -4,10 +4,13 @@ import com.AgentOps.exceptions.AiProviderException;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.errors.OpenAIServiceException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
 import okhttp3.OkHttpClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatModel;
@@ -33,9 +36,11 @@ public class AgentChatModelAdapter {
     private final DeepSeekProperties properties;
     private final OpenAIClient client;
     private final ChatModel model;
+    private final MeterRegistry meters;
 
-    public AgentChatModelAdapter(DeepSeekProperties properties, ObjectMapper mapper) {
+    public AgentChatModelAdapter(DeepSeekProperties properties, ObjectMapper mapper, MeterRegistry meters) {
         this.properties = properties;
+        this.meters = meters;
         URI base = properties.baseUrl();
         if (!("https".equals(base.getScheme()) || "http".equals(base.getScheme())) || base.getHost() == null
                 || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null) {
@@ -108,18 +113,17 @@ public class AgentChatModelAdapter {
     }
 
     public AssistantMessage complete(List<Message> messages, List<Map<String, Object>> tools) {
-        return complete(messages, tools, properties.maxOutputTokens());
+        return complete(messages, tools, properties.maxOutputTokens(), tools.isEmpty() ? "reply" : "tool_selection");
     }
 
     public String completeWithoutTools(List<Message> messages, int maxOutputTokens) {
-        AssistantMessage output = complete(messages, List.of(), Math.min(maxOutputTokens, properties.maxOutputTokens()));
-        if (output.hasToolCalls()) {
-            throw invalidResponse();
-        }
+        AssistantMessage output = complete(messages, List.of(),
+                Math.min(maxOutputTokens, properties.maxOutputTokens()), "rag_generation");
         return output.getText();
     }
 
-    private AssistantMessage complete(List<Message> messages, List<Map<String, Object>> tools, int maxOutputTokens) {
+    private AssistantMessage complete(List<Message> messages, List<Map<String, Object>> tools, int maxOutputTokens,
+                                      String purpose) {
         requireConfigured();
         // Send schemas only. The model receives no tool callbacks or executable application services.
         Map<String, Object> extra = new LinkedHashMap<>();
@@ -135,8 +139,38 @@ public class AgentChatModelAdapter {
                 .extraBody(extra)
                 .toolChoice(tools.isEmpty() ? "none" : null)
                 .build();
+        // This manually built model uses Spring AI's default NOOP ObservationRegistry.
+        Timer.Sample sample = Timer.start(meters);
+        String outcome = "failure";
         try {
-            var response = model.call(new Prompt(messages, options));
+            var output = request(new Prompt(messages, options), purpose);
+            if ("rag_generation".equals(purpose) && output.hasToolCalls()) {
+                throw invalidResponse();
+            }
+            outcome = "success";
+            return output;
+        } catch (AiProviderException exception) {
+            if (exception instanceof ProviderHttpException provider && provider.status == 429) {
+                outcome = "rate_limited";
+            } else if (exception.getStatus() == HttpStatus.GATEWAY_TIMEOUT
+                    || exception instanceof ProviderHttpException provider && (provider.status == 408 || provider.status == 504)) {
+                outcome = "timeout";
+            }
+            throw exception;
+        } finally {
+            sample.stop(meters.timer("agentops.ai.request", "purpose", purpose, "outcome", outcome));
+        }
+    }
+
+    private AssistantMessage request(Prompt prompt, String purpose) {
+        try {
+            var response = model.call(prompt);
+            var usage = response.getMetadata().getUsage();
+            if (usage != null && !(usage instanceof EmptyUsage)) {
+                recordTokens(purpose, "input", usage.getPromptTokens());
+                recordTokens(purpose, "output", usage.getCompletionTokens());
+                recordTokens(purpose, "total", usage.getTotalTokens());
+            }
             var choice = response.getResult();
             if (choice == null) { throw invalidResponse(); }
             AssistantMessage output = choice.getOutput();
@@ -180,6 +214,12 @@ public class AgentChatModelAdapter {
         }
     }
 
+    private void recordTokens(String purpose, String type, Integer count) {
+        if (count != null && count >= 0) {
+            meters.counter("agentops.ai.tokens", "purpose", purpose, "type", type).increment(count);
+        }
+    }
+
     private static void requireFunctionTools(JsonNode body) {
         // The SDK drops non-function calls when building an AssistantMessage.
         JsonNode calls = body.path("choices").path(0).path("message").path("tool_calls");
@@ -196,13 +236,20 @@ public class AgentChatModelAdapter {
     }
 
     private static AiProviderException providerStatus(int status) {
-        if (status == 429) {
-            return new AiProviderException(HttpStatus.SERVICE_UNAVAILABLE, "The AI provider is busy. Try again later.");
-        }
-        return invalidResponse();
+        return new ProviderHttpException(status);
     }
 
     private static AiProviderException invalidResponse() {
         return new AiProviderException(HttpStatus.BAD_GATEWAY, "The AI provider returned an invalid response.");
+    }
+
+    private static class ProviderHttpException extends AiProviderException {
+        private final int status;
+
+        private ProviderHttpException(int status) {
+            super(status == 429 ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY,
+                    status == 429 ? "The AI provider is busy. Try again later." : "The AI provider returned an invalid response.");
+            this.status = status;
+        }
     }
 }

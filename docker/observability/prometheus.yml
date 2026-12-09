@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+
+scrape_configs:
+  - job_name: agentops
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: agentops-monitor
+      password_file: /run/secrets/observability_password
+    static_configs:
+      - targets: [backend:8080]
