@@ -1,29 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 778" role="img" aria-labelledby="title desc">
   <title id="title">AgentOps system architecture</title>
-  <desc id="desc">An API client reaches Spring Security and controllers. Agent orchestration talks to an LLM and routes requested tools through the Java tool executor and business services to PostgreSQL.</desc>
-  <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5 0 9Z" fill="#5ee0ed"/></marker></defs>
-  <rect width="1200" height="560" rx="22" fill="#08162f"/>
-  <text x="48" y="60" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="30" font-weight="700">System architecture</text>
-  <text x="48" y="88" fill="#9cb1d5" font-family="Arial,sans-serif" font-size="16">Model proposes actions · Spring Boot owns execution and authorization</text>
-  <g font-family="Arial,sans-serif" text-anchor="middle">
-    <rect x="48" y="182" width="166" height="80" rx="16" fill="#17345a" stroke="#4ca8c6"/><text x="131" y="230" fill="#e6f8ff" font-size="18" font-weight="700">API client</text>
-    <rect x="266" y="182" width="178" height="80" rx="16" fill="#1e3157" stroke="#758fe4"/><text x="355" y="215" fill="#e8edff" font-size="17" font-weight="700">Spring Security</text><text x="355" y="239" fill="#b8c8e8" font-size="14">JWT + session</text>
-    <rect x="496" y="182" width="172" height="80" rx="16" fill="#1e3157" stroke="#758fe4"/><text x="582" y="215" fill="#e8edff" font-size="17" font-weight="700">Controllers</text><text x="582" y="239" fill="#b8c8e8" font-size="14">REST + /agent/chat</text>
-    <rect x="720" y="140" width="204" height="80" rx="16" fill="#2a285f" stroke="#ad91ff"/><text x="822" y="173" fill="#eee8ff" font-size="17" font-weight="700">AgentServiceImpl</text><text x="822" y="197" fill="#cbbef7" font-size="14">conversation loop</text>
-    <rect x="974" y="140" width="176" height="80" rx="16" fill="#26345c" stroke="#62dce9"/><text x="1062" y="173" fill="#e8faff" font-size="17" font-weight="700">LLM provider</text><text x="1062" y="197" fill="#b9e4f0" font-size="14">chat completions</text>
-    <rect x="720" y="290" width="204" height="80" rx="16" fill="#1f3758" stroke="#62dce9"/><text x="822" y="323" fill="#e8faff" font-size="17" font-weight="700">AgentToolExecutor</text><text x="822" y="347" fill="#b9e4f0" font-size="14">validate + audit</text>
-    <rect x="496" y="290" width="172" height="80" rx="16" fill="#1d3a51" stroke="#68aeca"/><text x="582" y="323" fill="#e5f8ff" font-size="17" font-weight="700">Order / ticket</text><text x="582" y="347" fill="#b8d9e6" font-size="14">services</text>
-    <rect x="266" y="290" width="178" height="80" rx="16" fill="#1d3a51" stroke="#68aeca"/><text x="355" y="323" fill="#e5f8ff" font-size="17" font-weight="700">JPA repositories</text><text x="355" y="347" fill="#b8d9e6" font-size="14">scoped queries</text>
-    <rect x="48" y="290" width="166" height="80" rx="16" fill="#17345a" stroke="#4ca8c6"/><text x="131" y="338" fill="#e6f8ff" font-size="18" font-weight="700">PostgreSQL</text>
+  <desc id="desc">In the local environment, React sends REST and chat requests through Spring Security. Optional external MCP clients connect locally to a separate bearer-authenticated read-only endpoint. Java validates tools and reuses domain services; a human decision is required for a proposed write. PostgreSQL stores application state and pgvector stores the knowledge index. Optional Prometheus scrapes Actuator and Grafana queries Prometheus. The two external AI providers are OpenRouter for chat and synthesis and Gemini for embeddings.</desc>
+  <defs>
+    <marker id="local-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#61deea"/></marker>
+    <marker id="provider-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#b59aff"/></marker>
+  </defs>
+  <rect width="1120" height="778" rx="22" fill="#08162f"/>
+  <rect x="28" y="86" width="790" height="662" rx="18" fill="#0e2140" stroke="#466894"/>
+  <rect x="842" y="86" width="250" height="662" rx="18" fill="#1b2145" stroke="#a68de9" stroke-dasharray="7 6"/>
+  <rect x="252" y="134" width="546" height="498" rx="16" fill="#122a47" stroke="#5d7ba6"/>
+  <g fill="none" stroke="#61deea" stroke-width="2.5" marker-end="url(#local-arrow)">
+    <path d="M222 224H274"/>
+    <path d="M222 333H274"/>
+    <path d="M483 224H528"/>
+    <path d="M483 333H528"/>
+    <path d="M645 263V293"/>
+    <path d="M645 372V402"/>
+    <path d="M548 372V385H406V402"/>
+    <path d="M755 333H778V551H755"/>
+    <path d="M295 263V283H262V442H274"/>
+    <path d="M483 442H528"/>
+    <path d="M222 551H274"/>
+    <path d="M134 659V591"/>
+    <path d="M645 590V659"/>
+    <path d="M552 481V498H506V698H528"/>
   </g>
-  <g fill="none" stroke="#5ee0ed" stroke-width="2.5" marker-end="url(#arrow)">
-    <path d="M214 222H258"/><path d="M444 222H488"/><path d="M668 204H705V180H712"/><path d="M924 180H966"/>
-    <path d="M822 220V282"/><path d="M720 330H676"/><path d="M496 330H452"/><path d="M266 330H222"/>
-    <path d="M582 262V282"/>
+  <g fill="none" stroke="#b59aff" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#provider-arrow)">
+    <path d="M755 224H864"/>
+    <path d="M755 575H864"/>
   </g>
-  <path d="M974 213H932" stroke="#9d83ff" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
-  <text x="949" y="247" fill="#b8a9f0" font-family="Arial,sans-serif" font-size="13" text-anchor="middle">response</text>
-  <text x="48" y="450" fill="#d9e9ff" font-family="Arial,sans-serif" font-size="17" font-weight="700">Response path</text>
-  <text x="48" y="480" fill="#a9bedc" font-family="Arial,sans-serif" font-size="16">Database result → Java tool result → LLM final answer → API client</text>
-  <text x="48" y="519" fill="#7896bc" font-family="Arial,sans-serif" font-size="14">Conversations, sessions, orders, tickets and tool audits are persisted in PostgreSQL.</text>
+  <g fill="#1e3859" stroke="#7696d8">
+    <rect x="46" y="185" width="176" height="78" rx="12"/>
+    <rect x="46" y="294" width="176" height="78" rx="12"/>
+    <rect x="276" y="185" width="207" height="78" rx="12"/>
+    <rect x="276" y="294" width="207" height="78" rx="12"/>
+    <rect x="276" y="403" width="207" height="78" rx="12"/>
+    <rect x="530" y="185" width="225" height="78" rx="12"/>
+    <rect x="530" y="294" width="225" height="78" rx="12"/>
+    <rect x="530" y="403" width="225" height="78" rx="12"/>
+    <rect x="530" y="512" width="225" height="78" rx="12"/>
+    <rect x="530" y="660" width="225" height="76" rx="12"/>
+  </g>
+  <g fill="#1c4050" stroke="#62c8cc">
+    <rect x="46" y="512" width="176" height="78" rx="12"/>
+    <rect x="46" y="660" width="176" height="76" rx="12"/>
+    <rect x="276" y="512" width="207" height="78" rx="12"/>
+  </g>
+  <g fill="#302950" stroke="#b59aff">
+    <rect x="866" y="185" width="202" height="78" rx="12"/>
+    <rect x="866" y="512" width="202" height="78" rx="12"/>
+  </g>
+  <g font-family="Arial,sans-serif">
+    <text x="36" y="53" fill="#f3f7ff" font-size="32" font-weight="700">System architecture</text>
+    <g fill="#82e2e9" font-size="17" font-weight="700">
+      <text x="46" y="116">LOCAL DEVELOPMENT</text>
+      <text x="276" y="165">SPRING BOOT BACKEND</text>
+    </g>
+    <text x="866" y="116" fill="#d4c4ff" font-size="17" font-weight="700">EXTERNAL AI PROVIDERS</text>
+    <g fill="#f3f7ff" font-size="20" font-weight="700">
+      <text x="60" y="215">React frontend</text><text x="60" y="324">MCP clients</text>
+      <text x="290" y="215">Spring Security</text><text x="290" y="324">MCP security</text>
+      <text x="290" y="433">Human approval</text><text x="290" y="542">Actuator</text>
+      <text x="544" y="215">Agent + Spring AI</text><text x="544" y="324">Java tool executor</text>
+      <text x="544" y="433">Domain services</text><text x="544" y="542">Knowledge / RAG</text>
+      <text x="544" y="690">PostgreSQL 18</text>
+      <text x="60" y="542">Prometheus</text><text x="60" y="690">Grafana</text>
+      <text x="880" y="215">OpenRouter</text><text x="880" y="542">Gemini</text>
+    </g>
+    <g fill="#c4d4ed" font-size="16">
+      <text x="60" y="240">Browser · Vite</text><text x="60" y="349">Local HTTP · optional</text>
+      <text x="290" y="240">REST · JWT / CSRF</text><text x="290" y="349">Spring Security · Bearer</text>
+      <text x="290" y="458">Owner confirms or rejects</text><text x="290" y="567">Metrics · HTTP Basic</text>
+      <text x="544" y="240">Chat and synthesis adapter</text><text x="544" y="349">Validate, scope, audit</text>
+      <text x="544" y="458">Orders and tickets</text><text x="544" y="567">Optional retrieval + citations</text>
+      <text x="544" y="714">App state + pgvector</text>
+      <text x="60" y="567">Scrapes metrics</text><text x="60" y="714">Queries Prometheus</text>
+      <text x="880" y="240">Chat completions</text><text x="880" y="567">Text embeddings</text>
+      <text x="866" y="695">Dashed arrows show</text><text x="866" y="718">outbound provider calls.</text>
+    </g>
+  </g>
 </svg>

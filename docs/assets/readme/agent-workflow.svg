@@ -1,21 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
   <title id="title">AI agent workflow</title>
-  <desc id="desc">User asks to see orders; Spring checks authentication; the LLM requests list_orders; Java validates and executes through OrderService; the result returns to the LLM, whose answer is stored and returned. Tool execution is audited.</desc>
+  <desc id="desc">Spring Security authenticates a chat request. Spring AI sends context and allowed schemas to the model, which may reply directly or request tools. Java validates and audits tool attempts. Reads return authorized results, writes stage human approvals, and knowledge questions use isolated synthesis and validated citations. The final reply is persisted before return.</desc>
   <defs><marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5 0 9Z" fill="#61deea"/></marker></defs>
   <rect width="1200" height="560" rx="22" fill="#08162f"/>
-  <text x="48" y="58" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="30" font-weight="700">One request, two decision makers</text>
-  <text x="48" y="86" fill="#a2b5d8" font-family="Arial,sans-serif" font-size="16">Example: “Show me my orders”</text>
+  <text x="48" y="58" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="32" font-weight="700">Backend-controlled tool calling</text>
+  <text x="48" y="88" fill="#c4d4ed" font-family="Arial,sans-serif" font-size="18">The model can answer directly or request a tool. Java controls the execution path.</text>
   <g font-family="Arial,sans-serif">
-    <rect x="45" y="126" width="250" height="96" rx="17" fill="#193854" stroke="#52c7d8"/><text x="65" y="154" fill="#64e2e9" font-size="14" font-weight="700">01 · CLIENT</text><text x="65" y="187" fill="#edf8ff" font-size="18">Natural-language request</text>
-    <rect x="335" y="126" width="250" height="96" rx="17" fill="#203557" stroke="#7696e1"/><text x="355" y="154" fill="#9eb4ff" font-size="14" font-weight="700">02 · SPRING SECURITY</text><text x="355" y="187" fill="#edf2ff" font-size="18">JWT + session check</text>
-    <rect x="625" y="126" width="250" height="96" rx="17" fill="#292d5c" stroke="#a88ef0"/><text x="645" y="154" fill="#c4b4ff" font-size="14" font-weight="700">03 · AGENTOPS → MODEL</text><text x="645" y="187" fill="#f2edff" font-size="18">Context + allowed tools</text>
-    <rect x="915" y="126" width="240" height="96" rx="17" fill="#292d5c" stroke="#a88ef0"/><text x="935" y="154" fill="#c4b4ff" font-size="14" font-weight="700">04 · MODEL DECIDES</text><text x="935" y="187" fill="#f2edff" font-size="18">Request list_orders</text>
-    <rect x="45" y="288" width="340" height="112" rx="17" fill="#1d4151" stroke="#5fd5d3"/><text x="65" y="316" fill="#80f1e0" font-size="14" font-weight="700">05 · JAVA EXECUTES</text><text x="65" y="348" fill="#f0fffc" font-size="18">Validate → OrderService</text><text x="65" y="376" fill="#a8d6d2" font-size="15">Own orders only · audit outcome</text>
-    <rect x="430" y="288" width="340" height="112" rx="17" fill="#203557" stroke="#7696e1"/><text x="450" y="316" fill="#9eb4ff" font-size="14" font-weight="700">06 · RESULT → MODEL</text><text x="450" y="348" fill="#edf2ff" font-size="18">Structured tool result</text><text x="450" y="376" fill="#b9c9e7" font-size="15">Model writes a final answer</text>
-    <rect x="815" y="288" width="340" height="112" rx="17" fill="#193854" stroke="#52c7d8"/><text x="835" y="316" fill="#64e2e9" font-size="14" font-weight="700">07 · AGENTOPS → CLIENT</text><text x="835" y="348" fill="#edf8ff" font-size="18">Save assistant message</text><text x="835" y="376" fill="#a8d6d2" font-size="15">Return reply + tool count</text>
+    <g fill="#1e3859" stroke="#7696d8">
+      <rect x="48" y="126" width="336" height="96" rx="14"/>
+      <rect x="816" y="126" width="336" height="96" rx="14"/>
+      <rect x="48" y="294" width="336" height="112" rx="14"/>
+      <rect x="432" y="294" width="336" height="112" rx="14"/>
+      <rect x="816" y="294" width="336" height="112" rx="14"/>
+    </g>
+    <rect x="432" y="126" width="336" height="96" rx="14" fill="#302950" stroke="#b59aff"/>
+    <g fill="#82e2e9" font-size="17" font-weight="700">
+      <text x="68" y="158">01 · AUTHENTICATE</text><text x="452" y="158" fill="#d4c4ff">02 · CALL MODEL</text>
+      <text x="836" y="158">03 · DISPATCH REQUEST</text>
+      <text x="68" y="327">READ ORDER OR TICKET</text><text x="452" y="327">PROPOSE TICKET WRITE</text>
+      <text x="836" y="327">ANSWER POLICY QUESTION</text>
+    </g>
+    <g fill="#f3f7ff" font-size="21" font-weight="700">
+      <text x="68" y="193">JWT, session, owned history</text><text x="452" y="193">Context and allowed schemas</text>
+      <text x="836" y="193">Java validates and audits</text>
+      <text x="68" y="359">Enforce role and ownership</text><text x="452" y="359">Stage exact changes</text>
+      <text x="836" y="359">Retrieve, then synthesize</text>
+    </g>
+    <g fill="#c4d4ed" font-size="17">
+      <text x="68" y="383">Return authorized data to the model</text><text x="452" y="383">Publish for human confirmation</text>
+      <text x="836" y="383">Check sources and quotes in Java</text>
+    </g>
   </g>
-  <g fill="none" stroke="#61deea" stroke-width="2.5" marker-end="url(#a)"><path d="M295 174H327"/><path d="M585 174H617"/><path d="M875 174H907"/><path d="M1035 222V254H215V280"/><path d="M385 344H422"/><path d="M770 344H807"/></g>
-  <rect x="45" y="452" width="1110" height="64" rx="14" fill="#122a43" stroke="#284e70"/>
-  <text x="66" y="480" fill="#64e2e9" font-family="Arial,sans-serif" font-size="15" font-weight="700">08 · PERSISTENCE</text>
-  <text x="235" y="480" fill="#c8d9ee" font-family="Arial,sans-serif" font-size="16">User + assistant messages in conversation history  ·  actual tool executions in audit log</text>
+  <g fill="none" stroke="#61deea" stroke-width="2.5" marker-end="url(#a)">
+    <path d="M384 174H430"/><path d="M768 174H814"/>
+    <path d="M984 222V260H216V292"/><path d="M600 260V292"/><path d="M984 260V292"/>
+    <path d="M216 406V431H600V452"/><path d="M600 406V431"/><path d="M984 406V431H600"/>
+  </g>
+  <rect x="48" y="454" width="1104" height="65" rx="14" fill="#1c4050" stroke="#62c8cc"/>
+  <text x="68" y="494" fill="#82e2e9" font-family="Arial,sans-serif" font-size="17" font-weight="700">04 · SAVE AND RETURN</text>
+  <text x="310" y="494" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="19">Persist the reply with citations or proposal cards where applicable.</text>
 </svg>

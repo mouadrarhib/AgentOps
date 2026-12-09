@@ -4,265 +4,211 @@
 
 <h1>AgentOps</h1>
 
-<p><strong>AI-powered support, from the conversation to the underlying order or ticket.</strong></p>
-
-<p>A full-stack support workspace with a React frontend and a Spring Boot API. Authenticated AI tool calling, ownership-aware services, and auditable actions keep each answer grounded in your data.</p>
+<p><strong>An AI-assisted support workspace for orders, tickets, and company policies.</strong></p>
 
 <p>
+  <a href="https://github.com/mouadrarhib/AgentOps/actions/workflows/ci-cd.yml"><img src="https://github.com/mouadrarhib/AgentOps/actions/workflows/ci-cd.yml/badge.svg?branch=main" alt="CI/CD status on main"></a>
   <img src="https://img.shields.io/badge/Java-25-5274EF?style=flat-square" alt="Java 25">
   <img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-5274EF?style=flat-square" alt="Spring Boot 4.2.0">
-  <img src="https://img.shields.io/badge/PostgreSQL-18-5274EF?style=flat-square" alt="PostgreSQL 18">
-  <img src="https://img.shields.io/badge/Auth-JWT-5274EF?style=flat-square" alt="JWT authentication">
-  <img src="https://img.shields.io/badge/Container-Docker-5274EF?style=flat-square" alt="Docker">
-  <img src="https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript%20%2B%20Vite-5274EF?style=flat-square" alt="React, TypeScript, and Vite frontend">
+  <img src="https://img.shields.io/badge/Spring%20AI-2.1.0-5274EF?style=flat-square" alt="Spring AI 2.1.0">
+  <img src="https://img.shields.io/badge/React-19%20%2B%20TypeScript-5274EF?style=flat-square" alt="React 19 and TypeScript">
+  <img src="https://img.shields.io/badge/PostgreSQL-18%20%2B%20pgvector-5274EF?style=flat-square" alt="PostgreSQL 18 and pgvector">
+  <img src="https://img.shields.io/badge/Local%20stack-Docker%20Compose-5274EF?style=flat-square" alt="Docker Compose local stack">
 </p>
 
-<p><a href="#system-architecture">Architecture</a> · <a href="#how-the-agent-works">Agent workflow</a> · <a href="#getting-started">Run locally</a> · <a href="#api-overview">API</a></p>
+<p><a href="#system-architecture">Architecture</a> · <a href="#how-the-agent-works">Agent workflow</a> · <a href="#ai-evaluation">Evaluation</a> · <a href="#getting-started">Run locally</a> · <a href="#api-overview">API</a> · <a href="#documentation">Docs</a></p>
 
 </div>
 
 ## What is AgentOps?
 
-AgentOps pairs a standalone React support workspace in [`frontend/`](frontend/) with REST APIs for users, orders, support tickets, and an AI assistant. Sign in to view account-scoped orders and tickets, create a ticket for an authorized order, or ask the assistant to look up records. The agent can request the `list_orders` tool; Java executes that request through the same order service used by the REST API, then returns the authorized result to the model for a readable reply.
+Support questions often span account records and written policies: “Where is my order?”, “Can I return it?”, or “Can you open a ticket?” AgentOps brings those tasks into one React workspace. Customers can view their own orders and tickets. Support staff can triage tickets, and administrators can publish policy documents for the assistant to cite.
 
-The model selects a *proposed* tool call; it does not query PostgreSQL or change records itself. Spring Security, tool validation, and the domain services remain responsible for access and business rules.
+**The central engineering decision:** the model proposes tool calls; the Spring Boot backend authorizes and executes them. The same business services serve the REST API and the assistant, and AI-proposed ticket changes require an explicit user decision.
 
-### At a glance
-
-| Capability | What the repository implements |
+| Capability | Implementation |
 | --- | --- |
-| AI support | Multi-round tool calling with six bounded order and ticket tools; provider timeout, output, and tool-call limits. |
-| Frontend | Responsive React + TypeScript + Vite workspace with beUI controls, login, account-scoped orders and tickets, ticket creation, staff ticket updates, AI conversations, and cookie-based session handling. |
-| Business API | Paginated order and ticket reads, ticket creation and staff updates, plus registration and profile endpoints. |
-| Security | HS256 access JWTs tied to persisted sessions; rotating refresh tokens; customer ownership and staff role checks. |
-| Traceability | Stored user/assistant conversation messages and persisted tool execution outcomes. |
-| Delivery | PostgreSQL-backed integration tests, JaCoCo reports, optional SonarQube analysis, and validated Docker builds in GitHub Actions. |
+| Account-aware assistance | Role-specific tools read authorized records and audit each execution. |
+| Policy answers with evidence | Optional retrieval-augmented generation (RAG) verifies source IDs and supporting quotes before storing citation snapshots. |
+| Human approval | Persisted proposals, transactional confirmation, and replay-safe decisions per approval ID. |
+| Identity and access | Session-backed JWTs, rotating refresh tokens, cookie CSRF protection, role-based access control (RBAC), and record ownership checks. |
+| Evaluation and operations | Deterministic CI scenarios, opt-in live evaluation, and local Prometheus/Grafana dashboards. |
+| Client integration | An optional authenticated, read-only Model Context Protocol (MCP) endpoint for local clients. |
 
 ## System architecture
 
-![Architecture: client, Spring Security, Spring Boot APIs, agent orchestration, LLM, tool executor, domain services, and PostgreSQL](docs/assets/readme/architecture.svg)
+![AgentOps architecture: local React and MCP clients connect through Spring Security to Spring Boot; PostgreSQL handles persistence and vector search; Prometheus and Grafana monitor the backend; OpenRouter and Gemini are external providers.](docs/assets/readme/architecture.svg)
 
-The React client lives in `frontend/` and calls the existing REST endpoints. The backend remains at the repository root, with its own Maven build, Dockerfile, Compose setup, and CI workflow. Vite proxies API requests during local development; the frontend can be built and deployed independently.
-
-The `/agent/chat` controller delegates to `AgentServiceImpl`. `AgentChatModelAdapter` uses Spring AI 2.1.0’s `ChatModel` to send conversation messages and function schemas to an OpenAI-compatible chat completions endpoint. `AgentToolExecutor` validates each requested call. It runs reads through `OrderService` and `TicketService`, and stages ticket write proposals. Confirmations continue to go through the existing approval service and `TicketService`.
-
-For OpenRouter, use the values in `.env.example`: `DEEPSEEK_BASE_URL=https://openrouter.ai/api/v1`, `DEEPSEEK_MODEL=openrouter/free` (or a specific tool-capable OpenRouter model), and `DEEPSEEK_API_KEY` set to your OpenRouter key. These variable names and the DeepSeek defaults when no overrides are supplied are retained for existing installations. Existing OpenRouter setups can keep their current values.
+The React 19, TypeScript, and Vite frontend in [`frontend/`](frontend/) runs separately during local development. Docker Compose runs the Java 25 / Spring Boot 4.2 backend and PostgreSQL 18 with pgvector, with an optional observability profile. Spring AI 2.1 adapts the backend to the configured chat endpoint and, when knowledge is enabled, to Gemini embeddings and `PgVectorStore`. OpenRouter chat and Gemini embedding requests leave the local environment. MCP clients connect to Spring Boot directly and use a separate read-only tool allowlist.
 
 ## How the agent works
 
-![Agent workflow: authenticated message, model tool request, Java validation and execution, result to model, final answer, persistence and audit](docs/assets/readme/agent-workflow.svg)
+![Backend-controlled tool flow: the model requests tools; Java validates and audits reads, stages ticket proposals, or routes policy questions to isolated generation with citation checks.](docs/assets/readme/agent-workflow.svg)
 
-1. The client sends `{"message":"Show me my orders"}` to `POST /agent/chat` with a valid access token.
-2. Spring Security validates the JWT and its persisted session. The conversation store records the user message and loads recent messages owned by that user.
-3. The backend sends context and the tools allowed for that role to the model.
-4. The model may request `list_orders`. This is a request for Java to act, not a database query by the model.
-5. `AgentToolExecutor` validates the name and arguments; `OrderService` applies ownership rules and reads the database. The execution outcome is audited.
-6. The structured tool result goes back to the model, which writes the final response. AgentOps stores the assistant message and returns it to the client.
+1. `POST /agent/chat` authenticates the caller, records the user message, and loads recent history from the caller’s conversation.
+2. The backend sends context and role-appropriate function schemas to the configured OpenAI-compatible provider. Spring AI’s automatic tool execution is disabled. The model can return text or ask Java to call a named tool.
+3. `AgentToolExecutor` validates tool names and arguments and audits attempted executions. Business services enforce permissions. Authorized read results can go back to the model; write tools stage a proposal. Knowledge search takes a separate answer path.
+4. The backend saves the assistant reply and any citations or published proposals. The orchestration bounds provider time, output size, tool rounds, and call count. Tool protocol messages are transient; user and assistant messages form the conversation history.
 
-The orchestration loop has configurable limits for tool rounds and total calls. Only user and assistant messages are stored as conversation history; tool protocol messages are used during the active turn.
+### Agent tools and permissions
 
-## Agent tools and permissions
+![Permission matrix for customer and staff chat tools, including optional knowledge search and ticket actions that require confirmation.](docs/assets/readme/tools-permissions.svg)
 
-![Tool permissions: customer access is scoped to owned data; support and admin can also update tickets](docs/assets/readme/tools-permissions.svg)
+`get_order`, `list_orders`, `get_ticket`, and `list_tickets` return records visible to the caller. `create_ticket` proposes a ticket for an authorized order; `update_ticket` is restricted to `SUPPORT` and `ADMIN`. When enabled, `search_knowledge` searches the policy library shared by authenticated users. Chat permissions are enforced in Java even if a model requests a tool that was withheld from its schema.
 
-| Tool | Purpose | CUSTOMER | SUPPORT / ADMIN |
-| --- | --- | :---: | :---: |
-| `get_order` | Read one visible order | Own | Available |
-| `list_orders` | Page through visible orders | Own | Available |
-| `get_ticket` | Read one visible ticket | Own | Available |
-| `list_tickets` | Filter and page visible tickets | Own | Available |
-| `create_ticket` | Propose opening a ticket for an authorized order | Own order | Available |
-| `update_ticket` | Propose changing status, priority, or assignment | — | Available |
-| `search_knowledge` | Cite published policies and FAQs when the [knowledge base](docs/knowledge-base.md) is enabled | Read | Read |
+### Human approval and persistent idempotency
 
-The customer tool list excludes `update_ticket`; the service layer also checks authorization if a call is attempted. The executor validates arguments and audits the tool outcome. For write tools, a successful tool outcome means the proposal passed validation.
+Ticket writes proposed by chat appear as server-owned confirmation cards that show the target and requested changes. The conversation owner can confirm or reject them within 15 minutes of publication. Reopening the conversation restores the cards. If the chat request fails before the reply is committed, no proposals are published. Identical proposals in a completed turn share one card.
 
-### Approving ticket changes
+On confirmation, Java checks ownership and rechecks the caller’s permissions through the ticket service. A PostgreSQL row lock serializes decisions for the same approval ID. The ticket mutation and stored outcome commit in one transaction, so a retry returns the recorded decision and ticket ID without executing the write again. The idempotency scope is the approval ID; a later turn can create a separate proposal. Authorized direct REST ticket writes use the normal ticket service without this chat approval step.
 
-Review the exact target and changes on the assistant's confirmation card, then select **Confirm** or **Reject**. Cards come from server-owned approval records and are available when reopening the conversation. They expire 15 minutes after publication. The model cannot confirm, reject, or change a saved proposal.
+### Generative RAG with validated citations
 
-Confirmation rechecks the caller's role and target access. Concurrent or repeated decisions for the same approval ID return the stored outcome; an approved ticket mutation and its receipt commit in one PostgreSQL transaction. A failed provider reply publishes no proposals. Identical proposals in one completed reply share a card; proposals from later turns require separate confirmation. Direct ticket REST requests keep their existing behavior.
+1. An administrator uploads a text-based PDF or Markdown file. The backend extracts passages, requests 768-dimensional Gemini embeddings, and stores versioned chunks in PostgreSQL with pgvector.
+2. When chat selects `search_knowledge`, the backend embeds the current question and retrieves the top cosine matches subject to configured thresholds.
+3. A separate, tool-free chat call receives the question and retrieved passages, without conversation history or business records. The model can return claims with source IDs and quotes or report insufficient or conflicting evidence.
+4. The backend checks that cited IDs were retrieved and that every supporting quote occurs in the cited passage. It numbers and persists citation snapshots with the answer. Invalid output or provider failure during synthesis falls back to sourced excerpts; insufficient retrieval skips generation. A knowledge turn cannot publish ticket proposals.
+
+The [knowledge base guide](docs/knowledge-base.md) covers ingestion, admin setup, and fictional sample documents. Citation validation establishes provenance and quote presence; it does not establish that a claim logically follows from its source.
 
 ## Authentication and security
 
-![Authentication: login creates a stored session and tokens; protected requests check session and permissions; refresh rotates and logout revokes](docs/assets/readme/auth-security.svg)
+![Authentication flow: login issues an HS256 JWT and refresh token, protected requests check the active session and permissions, cookie writes require CSRF, and logout or password change revokes sessions.](docs/assets/readme/auth-security.svg)
 
-- The backend registration endpoint creates a `CUSTOMER`; the frontend provides login for existing accounts. Login creates a database-backed session. Passwords are encoded with PBKDF2.
-- The API returns a signed HS256 access JWT and an opaque refresh token, and writes both as HttpOnly, SameSite Strict cookies. Clients can instead use the access token in an `Authorization: Bearer` header.
-- Each authenticated request validates JWT issuer, expiry, claims, and its live session/role in PostgreSQL. Logout revokes the current session; a password change revokes the user's sessions.
-- Refresh tokens are stored as hashes, rotated on refresh, and bounded by the original session expiry. Cookie-authenticated state-changing requests require a CSRF token; Bearer-only requests can use the API without cookies.
-- Customer reads are scoped to their own orders, tickets, and conversations. Staff roles can access broader order/ticket operations. Validation errors and API failures use structured Problem Details responses.
+- **Identity and revocation:** Spring Security verifies the HS256 access JWT and checks the persisted session and current role. Passwords use PBKDF2. Opaque refresh tokens are hashed in PostgreSQL and rotated within the original session lifetime. Logout revokes the current session; a password change revokes the user’s sessions.
+- **Browser and API clients:** The frontend uses HttpOnly, `SameSite=Strict` auth cookies and `X-XSRF-TOKEN` for cookie-authenticated writes. API clients can send an access token in `Authorization: Bearer` without cookies.
+- **Authorization:** Customers are scoped to their own orders and tickets. `SUPPORT` and `ADMIN` have broader order and ticket access, including ticket updates; only `ADMIN` can manage knowledge documents. Conversations and their approval decisions remain owner-scoped, including for staff.
 
-This is a first-party JWT API using Spring Security's resource-server components; it does not run an OAuth authorization server.
+This is a first-party JWT API using Spring Security resource-server components. It does not provide an OAuth authorization server.
 
-## Tech stack
+## AI evaluation
 
-| Layer | Technologies |
-| --- | --- |
-| Backend | Java 25, Spring Boot 4.2.0, Spring Web MVC, Spring Data JPA, Bean Validation, Maven Wrapper |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, beUI motion button |
-| AI | Spring AI 2.1.0 `ChatModel`, OpenRouter-compatible chat completions, application-controlled tool calling |
-| Identity | Spring Security, HS256 JWT, PBKDF2, persisted refresh sessions, CSRF protection for cookie requests |
-| Data | PostgreSQL 18, JPA entities and repositories |
-| Quality | JUnit/Spring Boot tests, JaCoCo, optional SonarQube, springdoc OpenAPI |
-| Delivery | Docker multi-stage build, Docker Compose, GitHub Actions, Docker Hub publishing when configured |
+The [versioned Northstar dataset](src/test/resources/evaluation/scenarios-v1.json) uses fictional policies and business records. The test runner grades expected behavior for retrieval, answer facts, citations, abstention, contradictions, tool arguments, authorization, and approval side effects.
 
-## Frontend workspace
+| Deterministic offline baseline | Result |
+| --- | ---: |
+| Scenarios passed | **59/59** |
+| Security scenarios passed (subset) | **15/15** |
+| Retrieval Hit Rate@K (K = 3, 28 graded cases) | **100%** |
+| Mean reciprocal rank (MRR) | **≈ 0.982** |
 
-The React app opens on the **AI assistant**, with a prominent assistant entry in the navigation. An overview shows counts and recent records from live API responses. Customers can read their own orders and tickets and create a ticket for an authorized order. SUPPORT and ADMIN can also update ticket status, priority, and assignment. Record lists, details, forms, and chat share loading, empty, error, and confirmation patterns across desktop and mobile layouts.
+The [checked-in baseline](src/test/resources/evaluation/offline-baseline-v1.json) measures **deterministic regressions**. Scripted chat responses and deterministic embeddings drive the real application paths and PostgreSQL retrieval. The figures do not measure live model quality or establish security beyond the tested cases.
 
-The browser uses HttpOnly cookies, a CSRF token for writes, and session refresh through the shared API client. The backend remains the authority for ownership and role permissions. The frontend is an independent Vite app; Docker Compose in this repository runs PostgreSQL and Spring Boot, so start Vite separately for the full local experience. See the [frontend README](frontend/README.md) for its structure and environment settings.
+**Live smoke test (local report, not a CI baseline):** `return-window` and `refund-timing` passed **2/2** with `openrouter/free` and Gemini embeddings. Hit Rate@3 was **100%**, MRR was **1.00**, and mean scenario latency was **12.11 s**. Four chat responses reported **4,633 OpenRouter tokens** in total. These figures come from the locally generated `target/evaluation/live/controlled-return-refund/report.json`, which is not tracked. Two fictional scenarios provide little coverage, and `openrouter/free` can route between models even within one run. Results and latency should not be generalized.
+
+See [AI evaluation](docs/ai-evaluation.md) for offline reproduction, live opt-in, request and token budgets, and report interpretation.
+
+## Observability and MCP
+
+- **Observability:** Micrometer exports metrics through Spring Boot Actuator. Prometheus scrapes `/actuator/prometheus` over the Compose network using dedicated HTTP Basic credentials. Grafana provisions four dashboards covering application/JVM behavior, AI provider calls and reported tokens, RAG retrieval and answer outcomes, and tool execution and approvals (including MCP metrics). See [Local observability](docs/observability.md).
+- **Read-only MCP:** Enable `/mcp` for local clients using stateless Streamable HTTP and an AgentOps Bearer access JWT. The server uses the same session, role, ownership, and audit checks as the corresponding application reads. It exposes four order/ticket read tools and `search_knowledge`; knowledge search requires the embedding feature and returns excerpts without calling the chat model. MCP has no write or approval tools and no OAuth discovery or refresh flow. See [Local MCP server](docs/mcp.md) for Inspector and desktop client configuration.
 
 ## Getting started
 
-### Frontend · local development
+### 1. Start the API and database
 
-Start the backend using either option below, then in another terminal:
+Use Docker with the `docker compose` plugin. From the repository root, copy [`.env.example`](.env.example) and set `DB_PASSWORD` and `JWT_SECRET` in the ignored `.env` file. `JWT_SECRET` must be a Base64-encoded key of at least 32 random bytes.
 
-```powershell
-cd frontend
-npm install
-npm run dev
+```sh
+cp .env.example .env
+openssl rand -base64 32  # paste the generated value into JWT_SECRET in .env
 ```
 
-Open the URL printed by Vite (`http://localhost:5173`). The Vite dev server proxies the API, agent, order, and ticket routes to `http://localhost:8080`. Sign in with an existing account; the frontend has no registration page. The backend still exposes `POST /api/auth/register` for creating a customer account through the API. The browser uses HttpOnly auth cookies, requests a CSRF token before writes, and uses the rotating refresh cookie to restore an expired session after reload. It does not keep token values in JavaScript storage. For a separate production origin, set `VITE_API_BASE_URL` and include that exact origin in `CORS_ALLOWED_ORIGINS`. Build the frontend independently with `npm run build`.
+On Windows PowerShell, use `Copy-Item .env.example .env`. If OpenSSL is unavailable, PowerShell 7 can generate the key with `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
 
-### Option A · Docker Compose
+For chat, set `DEEPSEEK_API_KEY` to your OpenRouter key. The template sets `DEEPSEEK_BASE_URL=https://openrouter.ai/api/v1` and `DEEPSEEK_MODEL=openrouter/free`; you can select a specific tool-capable route instead. The `DEEPSEEK_*` names are retained for compatibility. Leave the key empty to explore the business APIs and UI without chat; `/agent/chat` returns HTTP 503 without provider configuration.
 
-Install Docker Desktop, copy the environment template, and replace the placeholder database password and JWT secret. A Java installation is not needed on the host for this path.
-
-```powershell
-Copy-Item .env.example .env
-# Edit .env: set DB_PASSWORD and JWT_SECRET; add DEEPSEEK_API_KEY for chat.
+```sh
 docker compose up --build -d
-curl.exe http://localhost:8080/health
+curl --fail http://127.0.0.1:8080/health
 ```
 
-Generate a Base64 secret from at least 32 random bytes, for example in PowerShell:
+The Compose defaults publish the API on port **8080** and PostgreSQL on **5433**, both on loopback. `/health` is a liveness check. [Swagger UI](http://localhost:8080/swagger-ui.html) documents the REST endpoints.
 
-```powershell
-$bytes = New-Object byte[] 32
-[System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-[Convert]::ToBase64String($bytes)
+### 2. Register a demo customer and create an order
+
+In [Swagger UI](http://localhost:8080/swagger-ui.html), call `POST /api/auth/register` with your own fictional email and a password of at least eight characters. Copy the returned `accessToken` into Swagger’s **Authorize** dialog, then call `POST /orders` with `{}` to create an order for that customer. This gives the UI and assistant an order to display.
+
+### 3. Start the React workspace
+
+Use Node.js 24 (the CI major version). In another terminal:
+
+```sh
+cd frontend
+npm ci
+AGENTOPS_DEV_BACKEND_URL=http://127.0.0.1:8080 npm run dev
 ```
 
-Place the printed value in `JWT_SECRET` in `.env`. Compose starts PostgreSQL and the backend, publishes the API on `localhost:8080` and PostgreSQL on `localhost:5433` by default, and waits for the database health check. `GET /health` returns `{"status":"UP"}` as a liveness response; it does not test the database or AI provider.
+In PowerShell, set `$env:AGENTOPS_DEV_BACKEND_URL = "http://127.0.0.1:8080"` before `npm run dev`. Open `http://localhost:5173` and sign in with the demo account. Try **Orders**, create a ticket for that order, or ask the assistant “Show me my orders” if chat is configured. Vite proxies API requests; see the [frontend README](frontend/README.md) for a separate API origin and build settings. Cross-origin cookie use requires an exact allowed origin and a same-site frontend/API deployment.
 
-For local metrics and four provisioned Grafana dashboards, see [Local observability](docs/observability.md).
-To connect a local MCP client to read-only AgentOps tools, see [Local MCP server](docs/mcp.md).
+### Optional services and host Java
 
-### Option B · local Java and PostgreSQL
+| To run | Setup |
+| --- | --- |
+| Knowledge base | Apply the knowledge migrations, set `KNOWLEDGE_ENABLED=true` and a separate `KNOWLEDGE_EMBEDDING_API_KEY`, then follow the [knowledge base demo](docs/knowledge-base.md#run-locally). |
+| Observability | Set the two monitoring passwords, then run `docker compose --profile observability up --build -d`. See the [local observability guide](docs/observability.md). |
+| MCP | Set `AGENTOPS_MCP_ENABLED=true` and recreate the backend. See the [MCP client setup](docs/mcp.md#enable-and-authenticate). |
+| Backend on the host | Install JDK 25 and configure a PostgreSQL database and the root `.env`. Set `DB_PORT=5433` if using the Compose database’s default host port. Run `sh ./mvnw spring-boot:run` (Windows: `.\mvnw.cmd spring-boot:run`). Knowledge requires pgvector. |
 
-Install **JDK 25** and PostgreSQL. Create a database named `agentops`, then copy `.env.example` to `.env` and set `DB_PASSWORD` and `JWT_SECRET`. The template sets `DB_DDL_AUTO=update` for local development; the application default is `none` if unset. Run from the repository root:
+<details>
+<summary>Database schema and managed upgrades</summary>
 
-```powershell
-.\mvnw.cmd spring-boot:run
-```
+The local template uses `DB_DDL_AUTO=update` to initialize entity tables on a disposable database. The standalone application defaults to `none` without the template. For an existing managed schema, apply pending SQL in order with your migration tooling; the application does not run the scripts at startup.
 
-On macOS/Linux, use `cp .env.example .env` and `./mvnw spring-boot:run`. The default local connection is `localhost:5432/agentops` with user `postgres`. Environment variables can override values in the root `.env` file. Leave `DEEPSEEK_API_KEY` empty to explore non-AI endpoints; chat returns HTTP 503 until a provider key is configured. API docs are at [`/swagger-ui.html`](http://localhost:8080/swagger-ui.html) while the server is running.
+| Migration | Scope |
+| --- | --- |
+| [V001](src/main/resources/db/migration/V001__agent_approvals.sql) | Durable agent approvals and conversation state |
+| [V002](src/main/resources/db/migration/V002__order_references.sql) | Stable order references and backfill |
+| [V003](src/main/resources/db/migration/V003__ticket_help_offers.sql) | Ticket help offers and linked drafts |
+| [V004](src/main/resources/db/migration/V004__ticket_help_category.sql) | Ticket help category |
+| [V005](src/main/resources/db/migration/V005__knowledge_citations.sql) | Message citation storage |
+| [V006](src/main/resources/db/migration/V006__knowledge_base.sql) | Optional knowledge tables, pgvector extension, and vector index |
 
-> **Database setup:** `update` can create the schema for disposable local development. For an existing managed AgentOps schema, apply [V001__agent_approvals.sql](src/main/resources/db/migration/V001__agent_approvals.sql) once before deploying the new backend with `DB_DDL_AUTO=validate` (or `none`). Use your deployment migration tooling or `psql -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V001__agent_approvals.sql` against the target database. The application does not run this script at startup, and the script assumes the existing `users`, `conversations`, and `messages` tables.
+These are incremental scripts; they assume the relevant base tables exist. See the [Spring Boot 4.2 upgrade notes](docs/AI_AGENT_IMPLEMENTATION.md#spring-boot-42-upgrade).
 
-Apply [V002__order_references.sql](src/main/resources/db/migration/V002__order_references.sql) to backfill stable order references and generate them for future orders. Customers pick an order by reference when creating a ticket; the ticket API still accepts `orderId`.
-
-Apply [V003__ticket_help_offers.sql](src/main/resources/db/migration/V003__ticket_help_offers.sql) to store follow-up choices when the assistant offers ticket help for a verified order.
-Apply [V004__ticket_help_category.sql](src/main/resources/db/migration/V004__ticket_help_category.sql) to store the assistant’s chosen category with the offer. Offers created before this migration fall back to `OTHER`.
-
-Apply [V005__knowledge_citations.sql](src/main/resources/db/migration/V005__knowledge_citations.sql) to add citation storage. If you enable the optional RAG knowledge base, also apply [V006__knowledge_base.sql](src/main/resources/db/migration/V006__knowledge_base.sql). See the [knowledge base guide](docs/knowledge-base.md) for ingestion, configuration, administrator access, and fictional demo documents.
-
-The Spring Boot 4.2 upgrade adds no schema migration. Apply only pending AgentOps migrations as needed; see the [upgrade notes](docs/AI_AGENT_IMPLEMENTATION.md#spring-boot-42-upgrade).
-
-### Frontend access (CORS)
-
-Local Docker Compose and `.env.example` allow `http://localhost:5173` and the assistant preview at `http://localhost:5174`. For an existing `.env`, add the preview origin to `CORS_ALLOWED_ORIGINS` and recreate the backend container if requests from the preview return 403. For other frontends, set a comma-separated list of exact origins (scheme, host, and port), such as `https://app.example.com`.
-
-Allowed preflights cover `GET`, `POST`, and `PATCH`, plus `PUT` and `DELETE` on the administrator knowledge routes. Request headers include `Authorization`, `Content-Type`, and `X-XSRF-TOKEN`. The API permits credentials for listed origins and exposes the `Location` response header. CORS does not replace authentication: send a Bearer token, or use `credentials: "include"` for the cookie flow. Cookie-based writes still require a CSRF token. Cookies use `SameSite=Strict`, so a frontend hosted on a different *site* must use Bearer tokens or a same-site deployment.
+</details>
 
 ## API overview
 
-| Area | Endpoints | Access |
-| --- | --- | --- |
-| Health | `GET /health` | Public liveness |
-| Auth | `GET /api/auth/csrf`, `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh` | Public |
-| Account | `GET /api/auth/me`, `PATCH /api/auth/me`, `POST /api/auth/logout` | Authenticated |
-| Orders | `POST /orders`, `GET /orders`, `GET /orders/{orderId}` | Authenticated; scoped by role/owner |
-| Tickets | `POST /tickets`, `GET /tickets`, `GET /tickets/{ticketId}`, `PATCH /tickets/{ticketId}` | Authenticated; staff only for update |
-| Agent | `POST /agent/chat`, `GET /agent/conversations`, `GET /agent/conversations/{conversationId}` | Authenticated; own conversations |
-| Agent approvals | `POST /agent/approvals/{id}/confirm`, `POST /agent/approvals/{id}/reject` | Authenticated; proposal and conversation owner only |
+| Area | Main routes |
+| --- | --- |
+| Identity | `POST /api/auth/{register,login,refresh,logout}`; `GET /api/auth/csrf`; `GET` and `PATCH /api/auth/me` |
+| Orders and tickets | `GET` and `POST` on `/orders` and `/tickets`; `GET /orders/{orderId}`; `GET` and staff-only `PATCH` on `/tickets/{ticketId}` |
+| Assistant | `POST /agent/chat`; `GET /agent/conversations` and `/agent/conversations/{conversationId}` |
+| Approvals | `POST /agent/approvals/{id}/{confirm,reject}` |
+| Optional endpoints | `/api/admin/knowledge` (admin only), `/mcp` (Bearer only), `/actuator/health` and `/actuator/prometheus` (dedicated monitoring credentials) |
 
-Example with a Bearer token from the register or login response:
-
-```http
-POST /agent/chat HTTP/1.1
-Authorization: Bearer <access-token>
-Content-Type: application/json
-
-{"message":"Show me my orders"}
-```
-
-```json
-{
-  "conversationId": 12,
-  "reply": {
-    "id": 34,
-    "conversationId": 12,
-    "role": "ASSISTANT",
-    "content": "You have one visible order: #7.",
-    "createdAt": "2026-10-15T12:00:00Z"
-  },
-  "toolCalls": 1,
-  "approvals": []
-}
-```
-
-The response above is **illustrative**; IDs, wording, and tool count depend on stored data and the model response. Pass `conversationId` in a later chat request to continue an owned conversation. For cookie-based clients, obtain a CSRF token with `GET /api/auth/csrf` and send it on state-changing requests.
+Send `{"message":"Show me my orders"}` to `POST /agent/chat` with an access token. Use the returned `conversationId` in later requests to continue the same owned conversation. See the [agent implementation record](docs/AI_AGENT_IMPLEMENTATION.md#3-rest-api-contracts) for request and response examples and the [Postman collection](docs/postman-cookie-auth.json) for cookie authentication.
 
 ## Testing and CI/CD
 
-See [AI evaluation](docs/ai-evaluation.md) for the versioned RAG and agent
-scenario suite, deterministic CI reports, and an opt-in live provider run.
+![GitHub Actions flow: Maven and offline evaluation against PostgreSQL with pgvector, frontend checks, Compose and image validation, then Docker Hub publishing on successful main pushes.](docs/assets/readme/ci-pipeline.svg)
 
-![CI pipeline: PostgreSQL-backed Maven verify and JaCoCo, optional SonarQube, Docker build validation, conditional Docker Hub publishing](docs/assets/readme/ci-pipeline.svg)
+The [GitHub Actions workflow](.github/workflows/ci-cd.yml) runs JUnit/Spring Boot backend tests against PostgreSQL 18 with pgvector, enables the offline evaluation and uploads its reports, and runs Vitest, linting, and the frontend build. It collects JaCoCo coverage, validates Compose and observability configuration, and builds the backend and database images. SonarQube runs on eligible `main` executions when configured. A successful push to `main` can publish `latest` and `sha-<commit>` backend image tags to Docker Hub with repository credentials; the workflow has no runtime deployment step.
 
-Integration tests need a disposable PostgreSQL 18 database with pgvector available. With that test database configured, run:
+To run backend checks locally, configure a **disposable** PostgreSQL 18 test database with pgvector and follow the [offline setup](docs/ai-evaluation.md#run-offline). Then run `sh ./mvnw -B -ntp -Dagentops.eval.enabled=true verify`. For the frontend, run `npm ci`, `npm test`, `npm run lint`, and `npm run build` in `frontend/`.
 
-```powershell
-.\mvnw.cmd clean verify
-```
+## Engineering decisions and limitations
 
-`verify` runs tests, packages the application, and writes JaCoCo reports to `target/site/jacoco/`. Agent tests use a local HTTP chat stub and deterministic embeddings. GitHub Actions runs against PostgreSQL 18 with pgvector, tests and builds the frontend, uploads test and coverage artifacts, and validates the backend and Compose database builds. SonarQube analysis runs on non-PR `main` executions when `SONAR_HOST_URL` is configured, and waits for its quality gate. A successful push to `main` publishes `latest` and commit SHA tags to Docker Hub when the required Docker Hub credentials are configured. The workflow does not deploy the image to a running environment.
+| Decision | Trade-off or scope |
+| --- | --- |
+| Use the same domain services for REST, chat, and MCP reads | Authorization stays in one place. The model still decides which chat tool to request, so a missed selection can leave a question unanswered. |
+| Pair JWTs with persisted sessions | Revocation and role changes take effect on subsequent requests at the cost of a database check. |
+| Keep model calls outside long database transactions | Provider latency does not hold a transaction open. Conversation leases serialize turns; approval transactions separately serialize per-proposal decisions. |
+| Use a shared, optional policy index | Retrieval uses the current question, so follow-ups may need to restate the topic. Image-only PDFs need OCR before upload. Changing the embedding model requires re-indexing. |
+| Call external AI providers | Authorized tool results can be sent to the chat provider. For RAG, extracted text and questions go to Gemini for embeddings, and retrieved passages go to the chat provider for synthesis. The local demo uses fictional data. |
+| Run a local reference stack | SQL upgrades are operator-managed; there is no automated baseline migration for a fresh managed database. Dashboards cover runtime metrics; alerting and distributed tracing are outside the current scope. |
 
-## Project layout
+## Documentation
 
-```text
-src/main/java/com/AgentOps/
-├── agent/          # Provider client, tool executor, conversations, audit
-├── controllers/    # Auth, order, ticket, agent, and health endpoints
-├── services/       # Business interfaces and implementations
-├── security/       # JWT, cookies, session validation, request security
-├── entities/       # Persisted domain and session models
-├── repositories/   # Spring Data access
-├── dto/            # Request and response contracts
-└── exceptions/     # API errors and validation responses
-src/test/java/com/AgentOps/  # Unit and integration tests
-frontend/                    # Independent React + TypeScript + Vite app
-docs/assets/readme/          # Original README diagrams
-Dockerfile · compose.yaml · .github/workflows/ci-cd.yml
-```
+| Guide | What it covers |
+| --- | --- |
+| [Agent implementation](docs/AI_AGENT_IMPLEMENTATION.md) | API contracts, tool execution, persistence, concurrency, and failure semantics |
+| [Frontend workspace](frontend/README.md) | React structure, environment settings, and commands |
+| [Knowledge base](docs/knowledge-base.md) | Ingestion, embedding configuration, admin API, and policy demo |
+| [AI evaluation](docs/ai-evaluation.md) | Reproducible offline suite, opt-in live runs, and grading |
+| [Local observability](docs/observability.md) | Compose profile, dashboards, and meter definitions |
+| [Local MCP server](docs/mcp.md) | Transport, read-only tools, authentication, and client setup |
+| [Postman cookie authentication](docs/postman-cookie-auth.json) | API examples for the cookie and CSRF flow |
 
-## Engineering decisions
-
-- **Tools reuse business services.** Agent requests pass through the same authorization and validation rules as REST requests.
-- **Sessions make access-token revocation meaningful.** JWT signature validation is paired with a database session check; refresh secrets are hashed and rotated.
-- **Provider calls stay outside a long database transaction.** Conversation work and tool operations use their own persistence boundaries while the network request runs.
-- **Agent scope is bounded.** The model receives role-specific tool definitions, and the server enforces schema, call count, result size, and service permissions.
-- **Approvals are durable and single-use.** A row lock serializes decisions across requests and backend instances. The approval row stores the decision and the ID of the affected ticket.
-- **History and audits serve different purposes.** Conversation history stores user/assistant messages; tool audits record reads and proposal attempts.
-
-## Roadmap
-
-Potential next steps: an automated baseline migration for fresh managed databases, deployment and operational monitoring, and provider compatibility tests for selected OpenRouter models.
-
----
-
-Built to demonstrate how a Java backend can give an AI assistant useful tools while keeping business decisions in tested services.
+Screenshots, a demo video, detailed architecture decision records, and a full threat model are deferred.
