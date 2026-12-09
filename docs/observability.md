@@ -58,6 +58,9 @@ Micrometer timer names below export to Prometheus as `<name>_seconds_count`, `_s
 | `agentops.rag.invalid.citations` | Counter | One rejected citation set per generated response with invalid references, such as missing, invented or duplicate references or quotes that fail verification. This is a subset of fallbacks; provider failures and malformed JSON can cause fallbacks independently. |
 | `agentops.approval.events` | Counter | Committed `proposed`, `approved`, `rejected`, or `expired` transitions. `execution_failure` counts an attempted approval mutation whose transaction did not commit; `repeated_confirmation` counts an authorized confirmation of an already decided approval. |
 | `agentops.approval.expired` | Gauge | Retained proposals past their deadline, including those with a stored `EXPIRED` status and those still pending in storage. The scrape runs one aggregate query; deletions may decrease this value, and a database error yields `NaN`. |
+| `agentops.mcp.request` | Timer | Enabled MCP HTTP requests, including handshake, discovery, notification, and authorization failures; labels are `method` (`GET`, `POST`, `OTHER`) and HTTP `status`. HTTP 200 can contain an MCP tool error. |
+| `agentops.mcp.tool` | Timer | Registered MCP tool invocations by `tool` and `outcome` (`success`, `failure`, `denied`, `invalid_arguments`). They do not increment the assistant's tool meters. Unknown tool names are rejected at the protocol layer, never used as labels. |
+| `agentops.mcp.authorization.failures` | Counter | HTTP 401/403 for the MCP endpoint (`layer=http`) or tool-level denied/missing resources (`layer=tool`). Resource existence is intentionally not distinguished. |
 
 ## Verification and limits
 

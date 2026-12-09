@@ -149,6 +149,7 @@ $bytes = New-Object byte[] 32
 Place the printed value in `JWT_SECRET` in `.env`. Compose starts PostgreSQL and the backend, publishes the API on `localhost:8080` and PostgreSQL on `localhost:5433` by default, and waits for the database health check. `GET /health` returns `{"status":"UP"}` as a liveness response; it does not test the database or AI provider.
 
 For local metrics and four provisioned Grafana dashboards, see [Local observability](docs/observability.md).
+To connect a local MCP client to read-only AgentOps tools, see [Local MCP server](docs/mcp.md).
 
 ### Option B · local Java and PostgreSQL
 

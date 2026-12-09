@@ -123,10 +123,13 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose --profile observability config --quiet
+          AGENTOPS_MCP_ENABLED=true docker compose config --format json |
+            jq -e '.services.backend.environment.AGENTOPS_MCP_ENABLED == "true" and
+                   ([.services.backend.ports[] | .host_ip] == ["127.0.0.1"])' > /dev/null
           docker compose --profile observability run --no-deps --rm --entrypoint /bin/promtool prometheus \
             check config /etc/prometheus/prometheus.yml
           for dashboard in docker/observability/grafana/dashboards/*.json; do
-            python3 -m json.tool "$dashboard" > /dev/null
+            jq empty "$dashboard"
           done
           docker compose build database
 

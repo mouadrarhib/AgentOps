@@ -57,6 +57,33 @@
       "gridPos": {"x": 12, "y": 24, "w": 12, "h": 6},
       "options": {"colorMode": "none"},
       "targets": [{"refId": "A", "expr": "sum by (outcome) (agentops_approval_events_total{job=\"agentops\"})", "instant": true, "range": false, "legendFormat": "{{outcome}}"}]
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "MCP HTTP requests by status",
+      "gridPos": {"x": 0, "y": 30, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "reqps"}},
+      "targets": [{"refId": "A", "expr": "sum by (status) (rate(agentops_mcp_request_seconds_count{job=\"agentops\"}[$__rate_interval]))", "legendFormat": "HTTP {{status}}"}]
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "MCP request and tool latency P95",
+      "gridPos": {"x": 12, "y": 30, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(agentops_mcp_request_seconds_bucket{job=\"agentops\",status=~\"2..\"}[$__rate_interval])))", "legendFormat": "HTTP 2xx"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(agentops_mcp_tool_seconds_bucket{job=\"agentops\",outcome=\"success\"}[$__rate_interval])))", "legendFormat": "{{tool}}"}
+      ]
+    },
+    {
+      "id": 11, "type": "stat", "title": "MCP tool outcomes since backend start",
+      "gridPos": {"x": 0, "y": 38, "w": 16, "h": 6},
+      "options": {"colorMode": "none"},
+      "targets": [{"refId": "A", "expr": "sum by (tool, outcome) (agentops_mcp_tool_seconds_count{job=\"agentops\"})", "instant": true, "range": false, "legendFormat": "{{tool}} · {{outcome}}"}]
+    },
+    {
+      "id": 12, "type": "stat", "title": "MCP authorization failures since backend start",
+      "gridPos": {"x": 16, "y": 38, "w": 8, "h": 6},
+      "options": {"colorMode": "none"},
+      "targets": [{"refId": "A", "expr": "sum by (layer) (agentops_mcp_authorization_failures_total{job=\"agentops\"})", "instant": true, "range": false, "legendFormat": "{{layer}}"}]
     }
   ]
 }

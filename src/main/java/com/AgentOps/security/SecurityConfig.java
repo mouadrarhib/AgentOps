@@ -77,16 +77,22 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityProblemHandler problems, JwtDecoder decoder,
-            @org.springframework.beans.factory.annotation.Value("${security.cookies.secure:false}") boolean secureCookies) throws Exception {
-        DefaultBearerTokenResolver bearer = new DefaultBearerTokenResolver();
-        CookieCsrfTokenRepository csrfCookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
-        csrfCookies.setCookieCustomizer(cookie -> cookie.path("/").sameSite("Strict").secure(secureCookies));
+    JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("role");
         authorities.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(authorities);
+        return converter;
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityProblemHandler problems, JwtDecoder decoder,
+            JwtAuthenticationConverter converter,
+            @org.springframework.beans.factory.annotation.Value("${security.cookies.secure:false}") boolean secureCookies) throws Exception {
+        DefaultBearerTokenResolver bearer = new DefaultBearerTokenResolver();
+        CookieCsrfTokenRepository csrfCookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfCookies.setCookieCustomizer(cookie -> cookie.path("/").sameSite("Strict").secure(secureCookies));
         JwtAuthenticationProvider provider = new JwtAuthenticationProvider(decoder);
         provider.setJwtAuthenticationConverter(converter);
         BearerTokenAuthenticationConverter requestConverter = new BearerTokenAuthenticationConverter();
