@@ -11,17 +11,26 @@ import { AssistantPage } from './features/agent/AssistantPage'
 import { AdminKnowledgePage } from './features/knowledge/AdminKnowledgePage'
 import { errorMessage } from './lib/http'
 
+function createQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+}
+
+function SignedInWorkspace() {
+  const [queryClient] = useState(createQueryClient)
+  return <QueryClientProvider client={queryClient}><AppShell /></QueryClientProvider>
+}
+
 export function ProtectedRoute() {
   const { user, loading, error, retry } = useAuth()
   const location = useLocation()
   if (loading) return <div className="full-status" role="status">Checking your session…</div>
   if (error) return <div className="full-status error-state" role="alert"><strong>Could not check your session.</strong><p>{errorMessage(error)}</p><button onClick={retry}>Try again</button></div>
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
-  return <AppShell />
+  return <SignedInWorkspace key={`${user.id}:${user.role}`} />
 }
 
 export default function App() {
-  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }))
+  const [queryClient] = useState(createQueryClient)
   return <QueryClientProvider client={queryClient}><AuthProvider><BrowserRouter><Routes>
     <Route path="/login" element={<AuthPage/>}/>
     <Route element={<ProtectedRoute/>}>

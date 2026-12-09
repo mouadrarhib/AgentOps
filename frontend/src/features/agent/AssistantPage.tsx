@@ -18,6 +18,7 @@ const suggestions = [
   { prompt: 'What is the return policy?', detail: 'Find an answer with sources you can check.', icon: Books },
 ]
 const BOTTOM_THRESHOLD = 32
+type SendAction = { text: string; draft?: string } | { conversationId: number; offerId: number }
 
 export function AssistantPage() {
   const navigate = useNavigate()
@@ -61,29 +62,36 @@ export function AssistantPage() {
     setShowScrollDown(false)
   }
   const send = useMutation({
-    mutationFn: (action: { text: string; draft?: string } | { conversationId: number; offerId: number }) =>
+    mutationFn: (action: SendAction) =>
       'text' in action ? api.chat(action.text, conversationId) : api.prepareTicketDraft(action.conversationId, action.offerId),
     onSuccess: response => {
-      setPendingMessage('')
-      setLastToolActivity({ conversationId: response.conversationId, count: response.toolCalls })
       void client.invalidateQueries({ queryKey: ['conversations'] })
       void client.invalidateQueries({ queryKey: ['conversation', response.conversationId] })
-      if (!conversationId) navigate(`/assistant/${response.conversationId}`, { replace: true })
-      else {
-        const nextLastPage = Math.floor(((detail.data?.totalElements ?? 0) + 1) / 100)
-        setMessagePage(nextLastPage)
-      }
-    },
-    onError: (_error, action) => {
-      setPendingMessage('')
-      if ('draft' in action && action.draft !== undefined) setMessage(action.draft)
     },
   })
+  function sendTurn(action: SendAction) {
+    // Navigation and draft changes belong to the mounted conversation, even if the request outlives it.
+    send.mutate(action, {
+      onSuccess: response => {
+        setPendingMessage('')
+        setLastToolActivity({ conversationId: response.conversationId, count: response.toolCalls })
+        if (!conversationId) navigate(`/assistant/${response.conversationId}`, { replace: true })
+        else {
+          const nextLastPage = Math.floor(((detail.data?.totalElements ?? 0) + 1) / 100)
+          setMessagePage(nextLastPage)
+        }
+      },
+      onError: () => {
+        setPendingMessage('')
+        if ('draft' in action && action.draft !== undefined) setMessage(action.draft)
+      },
+    })
+  }
   function sendMessage(text: string, draft?: string) {
     if (!text || send.isPending) return
     if (draft !== undefined) setMessage('')
     setPendingMessage(text)
-    send.mutate({ text, draft })
+    sendTurn({ text, draft })
   }
   function submit(event?: FormEvent) {
     event?.preventDefault()
@@ -96,6 +104,7 @@ export function AssistantPage() {
     setMessagePage(0)
     setLastToolActivity(null)
     setMessage('')
+    setPendingMessage('')
     send.reset()
     navigate(id ? `/assistant/${id}` : '/assistant')
   }
@@ -147,7 +156,7 @@ export function AssistantPage() {
                         <small>You can review the draft before submitting.</small>
                       </div>
                       <div className="ticket-help-actions">
-                        <Button type="button" size="sm" onClick={() => send.mutate({ conversationId, offerId: item.id })}>Prepare a draft</Button>
+                        <Button type="button" size="sm" onClick={() => sendTurn({ conversationId, offerId: item.id })}>Prepare a draft</Button>
                         <Link to={`/tickets/new?orderId=${encodeURIComponent(item.ticketHelpOrderId)}`}>Create it myself</Link>
                         <Button type="button" size="sm" variant="ghost"
                           onClick={() => sendMessage('No thanks, I don’t want to open a ticket.')}>Not now</Button>

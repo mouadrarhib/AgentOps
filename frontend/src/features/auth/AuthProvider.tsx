@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     client.setQueryData(key, null)
   }
   return <AuthContext.Provider value={{
-    user: query.data ?? null,
+    user: unauthorized ? null : query.data ?? null,
     loading: query.isPending && query.isFetching,
     error: unauthorized ? null : query.error,
     login, logout, retry: () => { void query.refetch() },
