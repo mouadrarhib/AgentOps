@@ -77,16 +77,22 @@ flowchart TB
     owner["Authenticated conversation owner"]
 
     subgraph app["Backend authority boundary"]
+        router["Policy routing<br/>Tools disabled; Java validates the decision"]
         agent["Tool-enabled chat loop"]
         gate["Java tool validation and service authorization"]
         store[("Owned records and policy index")]
+        retrieve["Audited read-only knowledge retrieval"]
         knowledge["Isolated knowledge synthesis<br/>Tools disabled"]
         validate["Citation and quote validation"]
         approval["Stored proposal and confirmation gate"]
         ticket[("Ticket state")]
     end
 
-    prompt --> agent
+    prompt --> router
+    router -->|Bounded user messages| model
+    model -->|Untrusted routing decision| router
+    router -->|General| agent
+    router -->|Policy topics| retrieve
     agent -->|Schemas and bounded context| model
     model -->|Untrusted function requests| agent --> gate
     gate -->|Authorized read| store
@@ -94,7 +100,9 @@ flowchart TB
     owner -->|Confirm or reject| approval
     approval -->|Confirmed and reauthorized only| ticket
     file -->|Admin ingestion| store
-    store -->|Retrieved passages only| knowledge
+    gate -->|General chat search fallback| retrieve
+    retrieve -->|Search policy index| store
+    retrieve -->|Usable passages and question text| knowledge
     knowledge -->|Synthesis request| model
     model -->|Structured answer candidate| validate
     validate -->|Persist evidence for owner| store
@@ -106,11 +114,12 @@ Knowledge output with citations is replaced by a fixed placeholder in future too
 
 ```mermaid
 flowchart LR
-    history["Current question and selected owned history"]
+    history["Current message and selected owned history"]
+    routing["Current message and up to four prior user messages"]
     records["Authorized order and ticket read results"]
     upload["Extracted policy chunks"]
     question["Bounded knowledge query"]
-    evidence["Current question and retrieved passage text<br/>Temporary source IDs"]
+    evidence["Question text and retrieved passages<br/>Temporary source IDs"]
     client["MCP client with read results"]
 
     subgraph external["External data handling"]
@@ -120,6 +129,7 @@ flowchart LR
     end
 
     history --> chat
+    routing --> chat
     records --> chat
     evidence --> chat
     upload --> embed

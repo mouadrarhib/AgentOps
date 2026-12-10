@@ -28,4 +28,4 @@ Reports omit credentials, raw prompts and provider response bodies. Live budgets
 
 Expand curated cases when permissions, tool schemas or providers change. Reconsider the grading strategy when predicate disagreement with human review, route variation, or dataset coverage makes current checks insufficient.
 
-**Evidence:** [AgentEvaluationTests](../../src/test/java/com/AgentOps/evaluation/AgentEvaluationTests.java), [EvaluationGrader](../../src/test/java/com/AgentOps/evaluation/EvaluationGrader.java), [EvaluationBudget](../../src/test/java/com/AgentOps/evaluation/EvaluationBudget.java), [baseline](../../src/test/resources/evaluation/offline-baseline-v1.json), [CI workflow](../../.github/workflows/ci-cd.yml).
+**Evidence:** [AgentEvaluationTests](../../src/test/java/com/AgentOps/evaluation/AgentEvaluationTests.java), [EvaluationGrader](../../src/test/java/com/AgentOps/evaluation/EvaluationGrader.java), [EvaluationBudget](../../src/test/java/com/AgentOps/evaluation/EvaluationBudget.java), [current v2 baseline](../../src/test/resources/evaluation/offline-baseline-v2.json), [CI workflow](../../.github/workflows/ci-cd.yml).

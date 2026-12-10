@@ -45,7 +45,7 @@ Micrometer timer names below export to Prometheus as `<name>_seconds_count`, `_s
 | --- | --- | --- |
 | `http.server.requests` | Timer | Spring MVC request duration, with method, status, outcome and route template. The dashboard filters Actuator route templates out of API rates. |
 | `jvm.memory.*`, `jvm.gc.*`, `process.cpu.*`, `system.cpu.*`, `jdbc.connections.*`, `hikaricp.connections.*` | Boot binders | JVM memory and GC, CPU utilization, and pool sizing, usage, waiters and timeouts. |
-| `agentops.ai.request` | Timer | One configured chat adapter attempt. `purpose`: `tool_selection` when tools were offered, `reply` when a normal reply call offered no tools, or `rag_generation`. `outcome`: `success`, `failure`, `timeout` or `rate_limited`. Success includes adapter response validation; HTTP 429 is counted separately from other failures. |
+| `agentops.ai.request` | Timer | One configured chat adapter attempt. `purpose`: `policy_routing`, `tool_selection` when tools were offered, `reply` for a normal tool-free reply, or `rag_generation`. `outcome`: `success`, `failure`, `timeout` or `rate_limited`. Success includes adapter response validation; the router's JSON decision is validated after the adapter returns. HTTP 429 is counted separately from other failures. |
 | `agentops.ai.tokens` | Counter | Provider-reported `input`, `output`, or `total` tokens, by `purpose`. A response with no usage adds nothing. `total` is a separate series; don't add it to input and output. |
 | `agentops.assistant.response` | Timer | `success` or `failure` for an assistant chat turn, including context, provider rounds, tool work, optional RAG and persistence inside the service. |
 | `agentops.tool.selection` | Counter | Validated model tool calls by `tool`, including selections the orchestrator declines to execute. The selection round duration is `agentops.ai.request{purpose="tool_selection"}`. |
@@ -64,6 +64,6 @@ Micrometer timer names below export to Prometheus as `<name>_seconds_count`, `_s
 
 ## Verification and limits
 
-The backend tests exercise endpoint authentication, scrape content, provider timeout and rate-limit classification, token reporting, RAG results, concurrent confirmations and transaction rollback. CI also validates both Compose modes, runs `promtool check config`, parses dashboard JSON, and builds the images. The [offline evaluation](ai-evaluation.md) still uses the same dataset and quality thresholds.
+The backend tests exercise endpoint authentication, scrape content, provider timeout and rate-limit classification, token reporting, RAG results, concurrent confirmations and transaction rollback. CI also validates both Compose modes, runs `promtool check config`, parses dashboard JSON, and builds the images. See the [observability evidence](evidence/mcp-observability.md#observability) and [local dashboard captures](demo/showcase.md#5-grafana-dashboards).
 
 Metrics are process-local until scraped. Newly created series and sparse local traffic may need several scrapes before rates or P95 appear. Histogram quantiles are estimates; token totals are limited to usage the provider returns. These dashboards measure runtime behavior, not retrieval relevance or answer correctness. They provide no historical backfill, live provider benchmarks, alerting or distributed tracing.

@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
   <title id="title">AI agent workflow</title>
-  <desc id="desc">Spring Security authenticates a chat request. Spring AI sends context and allowed schemas to the model, which may reply directly or request tools. Java validates and audits tool attempts. Reads return authorized results, writes stage human approvals, and knowledge questions use isolated synthesis and validated citations. The final reply is persisted before return.</desc>
+  <desc id="desc">Spring Security authenticates a chat request. A tool-free routing call classifies the turn. General chat can reply directly or request a backend-validated tool. Policy turns retrieve evidence and use isolated synthesis with validated citations. Ambiguous policy turns ask for clarification. The final reply is persisted before return.</desc>
   <defs><marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5 0 9Z" fill="#61deea"/></marker></defs>
   <rect width="1200" height="560" rx="22" fill="#08162f"/>
   <text x="48" y="58" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="32" font-weight="700">Backend-controlled tool calling</text>
-  <text x="48" y="88" fill="#c4d4ed" font-family="Arial,sans-serif" font-size="18">The model can answer directly or request a tool. Java controls the execution path.</text>
+  <text x="48" y="88" fill="#c4d4ed" font-family="Arial,sans-serif" font-size="18">Java validates the route before dispatch. Ambiguous policy turns ask for clarification without tools.</text>
   <g font-family="Arial,sans-serif">
     <g fill="#1e3859" stroke="#7696d8">
       <rect x="48" y="126" width="336" height="96" rx="14"/>
@@ -15,14 +15,14 @@
     </g>
     <rect x="432" y="126" width="336" height="96" rx="14" fill="#302950" stroke="#b59aff"/>
     <g fill="#82e2e9" font-size="17" font-weight="700">
-      <text x="68" y="158">01 · AUTHENTICATE</text><text x="452" y="158" fill="#d4c4ff">02 · CALL MODEL</text>
-      <text x="836" y="158">03 · DISPATCH REQUEST</text>
+      <text x="68" y="158">01 · AUTHENTICATE</text><text x="452" y="158" fill="#d4c4ff">02 · CLASSIFY WITHOUT TOOLS</text>
+      <text x="836" y="158">03 · GENERAL CHAT</text>
       <text x="68" y="327">READ ORDER OR TICKET</text><text x="452" y="327">PROPOSE TICKET WRITE</text>
       <text x="836" y="327">ANSWER POLICY QUESTION</text>
     </g>
     <g fill="#f3f7ff" font-size="21" font-weight="700">
-      <text x="68" y="193">JWT, session, owned history</text><text x="452" y="193">Context and allowed schemas</text>
-      <text x="836" y="193">Java validates and audits</text>
+      <text x="68" y="193">JWT, session, owned history</text><text x="452" y="193">General, policy, or clarify</text>
+      <text x="836" y="193">Reply or request a tool</text>
       <text x="68" y="359">Enforce role and ownership</text><text x="452" y="359">Stage exact changes</text>
       <text x="836" y="359">Retrieve, then synthesize</text>
     </g>
@@ -34,8 +34,10 @@
   <g fill="none" stroke="#61deea" stroke-width="2.5" marker-end="url(#a)">
     <path d="M384 174H430"/><path d="M768 174H814"/>
     <path d="M984 222V260H216V292"/><path d="M600 260V292"/><path d="M984 260V292"/>
-    <path d="M216 406V431H600V452"/><path d="M600 406V431"/><path d="M984 406V431H600"/>
+    <path d="M766 201H790V237H1060V292"/>
+    <path d="M216 406V431H600V452"/><path d="M600 406V431"/><path d="M984 406V431H602"/>
   </g>
+  <text x="822" y="233" fill="#c4d4ed" font-family="Arial,sans-serif" font-size="14">Policy route</text>
   <rect x="48" y="454" width="1104" height="65" rx="14" fill="#1c4050" stroke="#62c8cc"/>
   <text x="68" y="494" fill="#82e2e9" font-family="Arial,sans-serif" font-size="17" font-weight="700">04 · SAVE AND RETURN</text>
   <text x="310" y="494" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="19">Persist the reply with citations or proposal cards where applicable.</text>

@@ -40,7 +40,7 @@ embedding model and `PgVectorStore` handle the knowledge index.
 5. If retrieval finds enough passages, AgentOps assigns per-request source IDs
    and makes one isolated call through the existing Spring AI `ChatModel`. The
    prompt has trusted system instructions and a separate JSON user message with
-    the standalone questions and deduplicated passages. It contains no conversation history,
+   the standalone questions and deduplicated passages. It contains no conversation history,
    business records, source metadata, tool definitions, or callbacks.
 6. The model returns short claims with source IDs and verbatim supporting
    quotes, or reports insufficient or conflicting evidence. The server checks
@@ -55,8 +55,9 @@ embedding model and `PgVectorStore` handle the knowledge index.
    owner after a document is changed or deleted. No migration is required.
 
 An unresolved policy follow-up gets a clarification prompt without retrieval.
-A policy route with a search that yields no evidence skips generation. A valid
-abstention reports that the evidence is insufficient or conflicting without
+A policy route skips generation when knowledge is disabled, the tool-call
+budget cannot cover all topics, or any required topic yields no usable passages.
+A valid abstention reports that the evidence is insufficient or conflicting without
 presenting it as policy. If the generation provider
 fails, returns a tool call, or returns malformed or unverifiable citations,
 AgentOps shows the retrieved passages with their sources instead. There is no
@@ -70,7 +71,7 @@ action. Existing approvals, ownership checks, and replay behavior are unchanged.
 
 The library is shared by all authenticated chat users. Only upload material
 those users may see. Text and questions go to the embedding provider, and
-retrieved passages and the current question also go to the configured OpenRouter
+retrieved passages and resolved question text also go to the configured OpenRouter
 route for synthesis. Check the route’s data policy before using real content.
 Citation checks verify provenance, not whether the paraphrase logically follows
 from the quote. Routing and contradiction detection are model-assisted: a valid
@@ -83,6 +84,7 @@ Image-only PDFs require OCR before upload.
 
 ### Re-index the Northstar demo policy
 
+Existing indexed documents retain their original chunk boundaries until replaced.
 In the demo workspace, use a backend build with section-aware ingestion.
 As an administrator, verify the original `returns-and-exchanges.md` row
 and use **Replace** with the [updated file](samples/returns-and-exchanges.md),
@@ -168,8 +170,9 @@ enable billing.
 5. Upload [Returns and exchanges](samples/returns-and-exchanges.md) and
    [Delivery and tracking FAQ](samples/delivery-faq.md) with source
    `Northstar Outfitters demo handbook` and categories `Returns` and `Delivery`.
-   Ask the assistant “How long do I have to return an unused Northstar
-   item?” and expand the numbered source to check its version and excerpt. Ask “What is the Northstar
+   Ask the assistant “How long does refund processing take after a refund is
+   issued?” If a cited answer is returned, expand the source to check its version
+   and quote. Ask “What is the Northstar
    corporate airline mileage policy?” to try an unsupported question. If a
    semantically unrelated passage is returned, raise the similarity threshold
    and verify the demo queries again.
@@ -189,7 +192,6 @@ the extension. The suite sets up its own knowledge schema and sends no
 requests to Gemini or OpenRouter. The frontend uses `npm test`, `npm run lint`,
 and `npm run build`.
 
-A separate live smoke test sent one fictional passage to the configured free
-OpenRouter route and verified that the answer passed the citation checks.
-This checks one route and prompt; it does not establish quality across the
-different models that the free router may select.
+The [live Northstar check](evidence/ai-evaluation.md#northstar-demo-policy-routing-and-segmentation)
+records one cited answer and one abstention on the uploaded sample policies.
+It does not establish quality across the models that the free router may select.

@@ -62,11 +62,16 @@ flowchart TD
     Service --> Security[SecurityHelper]
     Service --> Store[ConversationStore]
     Store --> HistoryDB[(Conversations and messages)]
+    Service --> Router[PolicyRouter]
+    Router --> Provider
     Service --> Provider[AgentChatModelAdapter]
     Provider --> Model[Spring AI OpenAiChatModel]
     Model --> Gateway[OpenRouter Chat Completions API]
     Service --> Executor[AgentToolExecutor]
     Executor --> Business[Existing OrderService and TicketService]
+    Executor --> Knowledge[KnowledgeService and pgvector]
+    Service --> Answer[KnowledgeAnswerGenerator]
+    Answer --> Provider
     Business --> BusinessDB[(Orders and tickets)]
     Executor --> Audit[ToolAuditService]
     Audit --> AuditDB[(Tool audit)]
@@ -81,6 +86,8 @@ flowchart TD
 | `AgentController` | Expose chat, conversation history, and approval decisions. |
 | `AgentService` | Define chat, conversation listing, and conversation detail operations. |
 | `AgentServiceImpl` | Coordinate authentication, history, provider requests, tool execution, budgets, and final reply persistence. |
+| `PolicyRouter` | Classify each turn without tools and validate standalone policy topics before dispatch. |
+| `KnowledgeAnswerGenerator` | Synthesize from retrieved passages in isolation, validate citations, or abstain or fall back to excerpts. |
 | `DeepSeekProperties` | Bind and validate environment-backed provider settings and execution limits. |
 | `AgentChatModelAdapter` | Configure the Spring AI model, send schema-only prompts, validate responses, strip provider metadata, and translate failures into safe API exceptions. |
 | `ConversationStore` | Own short database transactions for conversation claims, history, completed replies, and proposal publication. |
@@ -305,8 +312,9 @@ forward to `AgentToolExecutor`; any write proposal still requires an
 authenticated approval decision. No Spring AI advisors, chat-memory
 repositories, or tool-execution loops are configured.
 
-The final budget-limited provider request omits tool definitions and sets
-`tool_choice=none`. The client uses non-streaming completions and the configured
+The initial routing request, isolated knowledge synthesis, and final budget-limited
+general-chat request omit tool definitions and set `tool_choice=none`. A malformed
+routing decision fails before dispatch. The client uses non-streaming completions and the configured
 output limit. HTTP redirects and SDK retries are disabled. On OpenRouter the
 adapter requests `reasoning.enabled=false`; on direct DeepSeek it sends
 `thinking.type=disabled`. Regardless of the gateway, only assistant text and
@@ -419,7 +427,7 @@ Existing `GlobalExceptionHandler` returns `ProblemDetail` with
 | 403 | Cookie request missing valid CSRF protection, or caller no longer has permission for the proposed action. |
 | 404 | Missing or inaccessible conversation, approval, or action target. |
 | 409 | An active turn is already generating a reply, or the turn was superseded. |
-| 502 | Provider failure, invalid/truncated response, repeated tool-call ID, or exhausted execution budget. |
+| 502 | Provider failure, invalid/truncated response or routing decision, repeated tool-call ID, or exhausted general tool-loop budget. |
 | 503 | Missing provider key, upstream rate limit, or interrupted provider request. |
 | 504 | Provider request timeout. |
 
@@ -549,9 +557,11 @@ its own test URL and dummy key, so real provider credentials are not needed.
 
 ## 11. Current boundaries
 
-- The optional [RAG knowledge base](knowledge-base.md) adds audited
-  `search_knowledge` retrieval, an isolated tool-free answer call, and validated
-  source citations. Knowledge replies do not enter later tool-enabled prompts.
+- The optional [RAG knowledge base](knowledge-base.md) adds section-aware Markdown
+  ingestion and audited `search_knowledge` retrieval. The
+  [policy router](architecture/agent-orchestration.md#2-policy-routing-and-bounded-tool-calling)
+  can dispatch search before the general tool loop. Isolated synthesis validates
+  source citations; citation-bearing replies do not enter later tool-enabled prompts.
 - Chat is synchronous; streaming/SSE is not implemented.
 - Ticket and order operations are limited to the documented tools.
 - No conversation deletion, renaming, title generation, search, or sharing was added.

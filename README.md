@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Local%20stack-Docker%20Compose-5274EF?style=flat-square" alt="Docker Compose local stack">
 </p>
 
-<p><a href="#system-architecture">Architecture</a> · <a href="#how-the-agent-works">Agent workflow</a> · <a href="#ai-evaluation">Evaluation</a> · <a href="#getting-started">Run locally</a> · <a href="#api-overview">API</a> · <a href="#documentation">Docs</a></p>
+<p><a href="#visual-showcase">Showcase</a> · <a href="#system-architecture">Architecture</a> · <a href="#how-the-agent-works">Agent workflow</a> · <a href="#ai-evaluation">Evaluation</a> · <a href="#getting-started">Run locally</a> · <a href="#api-overview">API</a> · <a href="#documentation">Docs</a></p>
 
 </div>
 
@@ -35,6 +35,18 @@ Support questions often span account records and written policies: “Where is m
 | Evaluation and operations | Deterministic CI scenarios, opt-in live evaluation, and local Prometheus/Grafana dashboards. |
 | Client integration | An optional authenticated, read-only Model Context Protocol (MCP) endpoint for local clients. |
 
+## Visual showcase
+
+Five views from the fictional Northstar Outfitters demo. The [complete walkthrough](docs/demo/showcase.md) includes all 15 captures, from sign-in to ticket execution and Grafana.
+
+| Customer workspace | AI answer with verified citation |
+| --- | --- |
+| ![Customer overview with recent orders and support tickets](docs/assets/screenshots/customer-dashboard.png) | ![Refund answer with its policy source and supporting quote expanded](docs/assets/screenshots/rag-citations.png) |
+| **Human approval** | **Administrator knowledge base** |
+| ![Pending ticket proposal with Confirm and Reject controls](docs/assets/screenshots/human-approval.png) | ![Administrator view of indexed policies and the upload form](docs/assets/screenshots/admin-knowledge-base.png) |
+| **Staff ticket queue** | |
+| ![Staff ticket list with triage filters and status badges](docs/assets/screenshots/staff-ticket-management.png) | |
+
 ## System architecture
 
 ![AgentOps architecture: local React and MCP clients connect through Spring Security to Spring Boot; PostgreSQL handles persistence and vector search; Prometheus and Grafana monitor the backend; OpenRouter and Gemini are external providers.](docs/assets/readme/architecture.svg)
@@ -43,12 +55,14 @@ The React 19, TypeScript, and Vite frontend in [`frontend/`](frontend/) runs sep
 
 ## How the agent works
 
-![Backend-controlled tool flow: the model requests tools; Java validates and audits reads, stages ticket proposals, or routes policy questions to isolated generation with citation checks.](docs/assets/readme/agent-workflow.svg)
+![Agent workflow: authenticate, classify the turn without tools, then dispatch general chat tools or retrieve policy evidence before persisting the reply.](docs/assets/readme/agent-workflow.svg)
 
 1. `POST /agent/chat` authenticates the caller, records the user message, and loads recent history from the caller’s conversation.
-2. The backend sends context and role-appropriate function schemas to the configured OpenAI-compatible provider. Spring AI’s automatic tool execution is disabled. The model can return text or ask Java to call a named tool.
-3. `AgentToolExecutor` validates tool names and arguments and audits attempted executions. Business services enforce permissions. Authorized read results can go back to the model; write tools stage a proposal. Knowledge search takes a separate answer path.
+2. A tool-free routing call classifies the turn as general, policy, or needing clarification. Java validates the decision before dispatch. A policy route triggers backend-controlled retrieval; a clarification ends the turn without tools.
+3. On the general path, the provider receives context and role-appropriate function schemas. `AgentToolExecutor` validates and audits requests, and business services enforce permissions. Authorized read results can go back to the model; write tools stage a proposal. The knowledge search tool, when enabled, can still redirect the turn to the separate answer path.
 4. The backend saves the assistant reply and any citations or published proposals. The orchestration bounds provider time, output size, tool rounds, and call count. Tool protocol messages are transient; user and assistant messages form the conversation history.
+
+See the [routing and tool dispatch diagrams](docs/architecture/agent-orchestration.md#2-policy-routing-and-bounded-tool-calling).
 
 ### Agent tools and permissions
 
@@ -64,9 +78,9 @@ On confirmation, Java checks ownership and rechecks the caller’s permissions t
 
 ### Generative RAG with validated citations
 
-1. An administrator uploads a text-based PDF or Markdown file. The backend extracts passages, requests 768-dimensional Gemini embeddings, and stores versioned chunks in PostgreSQL with pgvector.
-2. When chat selects `search_knowledge`, the backend embeds the current question and retrieves the top cosine matches subject to configured thresholds.
-3. A separate, tool-free chat call receives the question and retrieved passages, without conversation history or business records. The model can return claims with source IDs and quotes or report insufficient or conflicting evidence.
+1. An administrator uploads a text-based PDF or Markdown file. The backend splits PDFs by page and Markdown at section headings outside code fences, requests 768-dimensional Gemini embeddings, and stores versioned chunks in PostgreSQL with pgvector.
+2. The router can resolve a follow-up into up to three standalone policy questions. The backend runs `search_knowledge` for those topics within its tool-call budget and applies the configured cosine thresholds. If any topic yields no usable passages, it abstains.
+3. A separate, tool-free chat call receives the standalone questions and retrieved passages, without conversation history or business records. The model can return claims with source IDs and quotes or report insufficient or conflicting evidence.
 4. The backend checks that cited IDs were retrieved and that every supporting quote occurs in the cited passage. It numbers and persists citation snapshots with the answer. Invalid output or provider failure during synthesis falls back to sourced excerpts; insufficient retrieval skips generation. A knowledge turn cannot publish ticket proposals.
 
 The [knowledge base guide](docs/knowledge-base.md) covers ingestion, admin setup, and fictional sample documents. Citation validation establishes provenance and quote presence; it does not establish that a claim logically follows from its source.
@@ -83,18 +97,19 @@ This is a first-party JWT API using Spring Security resource-server components. 
 
 ## AI evaluation
 
-The [versioned Northstar dataset](src/test/resources/evaluation/scenarios-v1.json) uses fictional policies and business records. The test runner grades expected behavior for retrieval, answer facts, citations, abstention, contradictions, tool arguments, authorization, and approval side effects.
+The default [Northstar v2 dataset](src/test/resources/evaluation/scenarios-v2.json) extends the [v1 cases](src/test/resources/evaluation/scenarios-v1.json) with eight policy routing scenarios. The runner grades retrieval, answer facts, citations, abstention, tool use, authorization, and approval side effects against fictional fixtures.
 
-| Deterministic offline baseline | Result |
+| Deterministic offline v2 ([CI run 48618526585](https://github.com/mouadrarhib/AgentOps/actions/runs/48618526585)) | Result |
 | --- | ---: |
-| Scenarios passed | **59/59** |
+| Scenarios passed | **67/67** |
 | Security scenarios passed (subset) | **15/15** |
-| Retrieval Hit Rate@K (K = 3, 28 graded cases) | **100%** |
-| Mean reciprocal rank (MRR) | **≈ 0.982** |
+| Knowledge execution checks | **8/8** |
+| Retrieval Hit Rate@3 (32 graded cases) | **100%** |
+| Mean reciprocal rank (MRR) | **≈ 0.984** |
 
-The [checked-in baseline](src/test/resources/evaluation/offline-baseline-v1.json) measures **deterministic regressions**. Scripted chat responses and deterministic embeddings drive the real application paths and PostgreSQL retrieval. The figures do not measure live model quality or establish security beyond the tested cases.
+The [checked-in v2 baseline](src/test/resources/evaluation/offline-baseline-v2.json) uses scripted chat responses and deterministic embeddings to exercise real application paths and PostgreSQL retrieval. It measures regression behavior for the tested cases.
 
-**Live smoke test (local report, not a CI baseline):** `return-window` and `refund-timing` passed **2/2** with `openrouter/free` and Gemini embeddings. Hit Rate@3 was **100%**, MRR was **1.00**, and mean scenario latency was **12.11 s**. Four chat responses reported **4,633 OpenRouter tokens** in total. These figures come from the locally generated `target/evaluation/live/controlled-return-refund/report.json`, which is not tracked. Two fictional scenarios provide little coverage, and `openrouter/free` can route between models even within one run. Results and latency should not be generalized.
+**Historical live evidence:** A [two-case v1 smoke run](docs/evidence/ai-evaluation.md#controlled-live-run) passed **2/2**. A separate [live Northstar demo check](docs/evidence/ai-evaluation.md#northstar-demo-policy-routing-and-segmentation) cited the refund passage and abstained on the return window at the configured threshold. Neither run is a current live v2 benchmark.
 
 See [AI evaluation](docs/ai-evaluation.md) for offline reproduction, live opt-in, request and token budgets, and report interpretation.
 
@@ -192,10 +207,10 @@ To run backend checks locally, configure a **disposable** PostgreSQL 18 test dat
 
 | Decision | Trade-off or scope |
 | --- | --- |
-| Use the same domain services for REST, chat, and MCP reads | Authorization stays in one place. The model still decides which chat tool to request, so a missed selection can leave a question unanswered. |
+| Use the same domain services for REST, chat, and MCP reads | Authorization stays in one place. Routing and general chat tool selection depend on the model and can miss the intended task. |
 | Pair JWTs with persisted sessions | Revocation and role changes take effect on subsequent requests at the cost of a database check. |
 | Keep model calls outside long database transactions | Provider latency does not hold a transaction open. Conversation leases serialize turns; approval transactions separately serialize per-proposal decisions. |
-| Use a shared, optional policy index | Retrieval uses the current question, so follow-ups may need to restate the topic. Image-only PDFs need OCR before upload. Changing the embedding model requires re-indexing. |
+| Use a shared, optional policy index | Follow-ups can use recent customer messages for routing, but may still need a restated topic. Image-only PDFs need OCR before upload. Existing chunks are segmented on replacement; changing the embedding model requires re-indexing. |
 | Call external AI providers | Authorized tool results can be sent to the chat provider. For RAG, extracted text and questions go to Gemini for embeddings, and retrieved passages go to the chat provider for synthesis. The local demo uses fictional data. |
 | Run a local reference stack | SQL upgrades are operator-managed; there is no automated baseline migration for a fresh managed database. Dashboards cover runtime metrics; alerting and distributed tracing are outside the current scope. |
 

@@ -13,7 +13,7 @@ AgentOps is a customer support workspace for orders, tickets, and published poli
 | Account access | Public API registration creates a customer; the workspace provides sign-in, session restoration and logout. The API also supports profile changes. |
 | Orders and tickets | Customers see their own records and can open tickets against their orders. Support and admin see broader order and ticket data and can update ticket status, priority, and assignment. The order API can create an order for the signed-in customer or, for staff, a specified customer. |
 | Assistant and history | Users can start and resume owned conversations. The assistant can read visible records, offer help preparing a ticket draft, and stage ticket changes for the owner to review. |
-| Policy knowledge | Administrators manage an optional shared PDF/Markdown library. Chat can generate an answer from retrieved passages and present validated citation snapshots. |
+| Policy knowledge | Administrators manage an optional shared library of page-split PDFs and section-aware Markdown. Chat routes policy questions to retrieval and can present validated citation snapshots or abstain. |
 | External client integration | Optional local MCP clients can discover and call read tools using an AgentOps access JWT. |
 
 | Non-functional requirement | Implemented mechanism and scope |
@@ -97,12 +97,14 @@ flowchart TB
         mcp["MCP transport and read-only catalog"]
         metrics["Actuator and Micrometer"]
         agent["AgentServiceImpl"]
+        router["PolicyRouter"]
         state["ConversationStore"]
         approvals["AgentApprovalService"]
         tools["AgentToolExecutor and ToolAuditService"]
         domain["OrderService and TicketService"]
         generator["KnowledgeAnswerGenerator"]
         knowledge["KnowledgeService and PgVectorStore"]
+        extraction["KnowledgeExtraction"]
         adapter["AgentChatModelAdapter / Spring AI"]
         persistence["Spring Data JPA repositories"]
     end
@@ -114,7 +116,8 @@ flowchart TB
     mcpAuth --> sessions
     rest --> sessions & domain & approvals & knowledge & agent
     mcp --> tools
-    agent --> state & adapter & tools & generator
+    agent --> state & router & adapter & tools & generator
+    router --> adapter
     state --> approvals & domain & persistence
     approvals --> domain & persistence
     tools --> domain & knowledge & persistence
@@ -123,6 +126,7 @@ flowchart TB
     generator --> adapter
     adapter --> chat
     knowledge --> gemini & db
+    knowledge --> extraction
     persistence --> db
 ```
 
@@ -130,7 +134,7 @@ flowchart TB
 | --- | --- |
 | Request security | [`SecurityConfig`](../../src/main/java/com/AgentOps/security/SecurityConfig.java), [`McpSecurityConfig`](../../src/main/java/com/AgentOps/security/McpSecurityConfig.java), and [`ObservabilitySecurityConfig`](../../src/main/java/com/AgentOps/security/ObservabilitySecurityConfig.java) gate REST, MCP and Actuator respectively. [`SessionJwtValidator`](../../src/main/java/com/AgentOps/security/SessionJwtValidator.java) reads session state and verifies the JWT role against the user record. |
 | MVC, accounts, and domain | [Controllers](../../src/main/java/com/AgentOps/controllers/) map HTTP and validate request DTOs. [Service implementations](../../src/main/java/com/AgentOps/services/servicesImp/) manage identity, order/ticket rules, and orchestration. Customer repository queries scope record access before returning results. The React route and UI role checks are presentation controls. |
-| Agent and tools | [`AgentServiceImpl`](../../src/main/java/com/AgentOps/services/servicesImp/AgentServiceImpl.java) controls rounds and branching. [`AgentChatModelAdapter`](../../src/main/java/com/AgentOps/agent/AgentChatModelAdapter.java) maps Spring AI requests and validates responses. [`AgentToolExecutor`](../../src/main/java/com/AgentOps/agent/AgentToolExecutor.java) dispatches validated calls and records outcomes through `ToolAuditService`. |
+| Agent and tools | [`AgentServiceImpl`](../../src/main/java/com/AgentOps/services/servicesImp/AgentServiceImpl.java) controls rounds and branching. [`PolicyRouter`](../../src/main/java/com/AgentOps/agent/PolicyRouter.java) requests and validates a tool-free routing decision. [`AgentChatModelAdapter`](../../src/main/java/com/AgentOps/agent/AgentChatModelAdapter.java) maps Spring AI requests and validates responses. [`AgentToolExecutor`](../../src/main/java/com/AgentOps/agent/AgentToolExecutor.java) dispatches validated calls and records outcomes through `ToolAuditService`. |
 | Conversation and approval state | [`ConversationStore`](../../src/main/java/com/AgentOps/agent/ConversationStore.java) owns turn claims, history, ticket draft preparation, and reply publication. [`AgentApprovalService`](../../src/main/java/com/AgentOps/services/AgentApprovalService.java) records decisions and invokes the ticket service after confirmation. |
 | Knowledge pipeline | [`KnowledgeService`](../../src/main/java/com/AgentOps/knowledge/KnowledgeService.java) uses JDBC, `PgVectorStore`, and a Gemini embedding model to index and retrieve passages. [`KnowledgeAnswerGenerator`](../../src/main/java/com/AgentOps/knowledge/KnowledgeAnswerGenerator.java) makes a tool-free chat request and verifies the returned references. |
 | MCP and monitoring | [`McpToolsConfiguration`](../../src/main/java/com/AgentOps/mcp/McpToolsConfiguration.java) dispatches an explicit read-only allowlist and redacts response fields. [`ObservabilityMetricsConfig`](../../src/main/java/com/AgentOps/config/ObservabilityMetricsConfig.java) and instrumentation in the components feed the Actuator Prometheus registry. |
@@ -143,14 +147,14 @@ flowchart TB
 | MCP client → backend | Stateless JSON-RPC over Streamable HTTP at `/mcp`. The separate chain requires a session-backed Bearer access JWT, checks local host and permitted origins, and bounds request bodies. Tool inputs cannot supply the actor identity. MCP cannot dispatch mutations or approvals. |
 | Monitoring → backend | Prometheus polls the read-only Actuator endpoint with dedicated HTTP Basic credentials. Application JWTs cannot authenticate this path. Grafana reads Prometheus rather than the application database. |
 | Backend → PostgreSQL | JDBC carries JPA queries, SQL writes, and vector searches. PostgreSQL does not identify individual HTTP users; Java binds each operation to the authenticated principal. Database operators and local Docker administrators are privileged. |
-| Backend → chat provider | The configured OpenAI-compatible endpoint receives selected conversation history, tool definitions, and authorized tool results for business chat. Isolated policy synthesis receives the current question and retrieved passage text with temporary source IDs. A returned function request is untrusted input; it conveys no authority to read or write. |
+| Backend → chat provider | Routing receives the current message and up to four prior user messages without tools. General chat receives selected conversation history, tool definitions, and authorized tool results. Isolated policy synthesis receives the resolved question text and retrieved passages with temporary source IDs. A returned function request conveys no authority to read or write. |
 | Backend → Gemini | With knowledge enabled, Gemini receives extracted passages during ingestion and bounded query text for embeddings. The configured model defines the embedding space; vectors are persisted and searched locally. |
 | Retrieved content → model and user | An uploaded document can contain arbitrary text. The assistant isolates retrieved text in a tool-free call, validates citations, and excludes citation-bearing answers from later tool-enabled context. MCP returns passages as untrusted data; a client determines what it does with the result. |
 
 ## Current limits
 
 - Chat is synchronous and depends on the selected provider's availability and function-response compatibility. The local template uses `openrouter/free`; the application also accepts a configured OpenAI-compatible endpoint. Free routing and quotas vary, and the tests establish no live availability or latency target.
-- Retrieval is optional and uses the current question against a shared authenticated library. There are no per-document access controls or built-in OCR. Changing embedding spaces requires re-indexing for the new space. Citation validation verifies provenance and verbatim evidence, not whether a claim follows from a quote.
+- Retrieval uses a shared authenticated library. The model may misroute a turn or rewrite it poorly; the tool-free routing call adds a provider round trip. A correctly routed query may still miss the similarity threshold. There are no per-document access controls or built-in OCR. Replace existing documents to apply new section boundaries, and re-index when changing embedding spaces. Citation validation verifies provenance and verbatim evidence, not whether a claim follows from a quote.
 - Approval idempotency is scoped to a stored UUID. It does not deduplicate independently published proposals or direct REST writes. The application does not expose an OAuth authorization server or remote MCP authorization flow.
 - The repository provides a single local reference topology, incremental schema SQL, and metrics. It does not define a production deployment, availability target, automated schema baseline, alerting, or tracing.
 

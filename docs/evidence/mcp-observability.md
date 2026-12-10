@@ -1,6 +1,6 @@
 # MCP and observability verification
 
-Measured in [CI run 48579648123](https://github.com/mouadrarhib/AgentOps/actions/runs/48579648123) on December 10, 2026 UTC at `ce8170ad30680ab571ea5a0cea1a03a16a03fb9f`. See [Surefire and reproduction](testing-and-coverage.md).
+Measured in [CI run 48618526585](https://github.com/mouadrarhib/AgentOps/actions/runs/48618526585) on December 10, 2026 UTC at `7b1358ff892555062e1a3d8a1dee9f2a7b622e42`. See [Surefire and reproduction](testing-and-coverage.md).
 
 ## MCP
 
@@ -10,4 +10,4 @@ Measured in [CI run 48579648123](https://github.com/mouadrarhib/AgentOps/actions
 
 [AgentIntegrationTests](../../src/test/java/com/AgentOps/AgentIntegrationTests.java) passed **35/35**, including `monitoringEndpointsRequireDedicatedCredentialsAndExposeOnlySanitizedMetrics`. It tests denial of anonymous, incorrect Basic and app bearer credentials; separation of monitoring and application access; restricted health detail; expected meter families, templated URI labels, unknown-tool bucketing, mocked provider token increments and absence of fixture-sensitive markers. MCP tests separately check that direct MCP reads do not increment assistant-tool metrics.
 
-CI `promtool check config` passed and dashboard files parsed as JSON. This does not demonstrate a running scrape, correct dashboard queries or panels, alerts, or deployed telemetry. See [Prometheus config](../../docker/observability/prometheus.yml) and the [observability guide](../observability.md).
+CI `promtool check config` passed and dashboard files parsed as JSON. Separately, the [four Grafana captures](../demo/showcase.md#5-grafana-dashboards) show populated panels in the local demo. Neither check validates every panel query, alerts, or deployed telemetry. See [Prometheus config](../../docker/observability/prometheus.yml) and the [observability guide](../observability.md).

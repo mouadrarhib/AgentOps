@@ -42,7 +42,24 @@ sequenceDiagram
 
 The [REST security chain](../../src/main/java/com/AgentOps/security/SecurityConfig.java) resolves the Bearer header or access cookie. [`ConversationStore`](../../src/main/java/com/AgentOps/agent/ConversationStore.java) limits prior messages by configured count and a character budget, skips internal assistant drafts, and substitutes a neutral placeholder for replies containing citation snapshots. The lease token is checked before provider/tool work and checked again under lock when publishing. An active lease causes HTTP 409; a stale lease can be reclaimed without letting the superseded turn publish a reply.
 
-## 2. Bounded multi-round tool calling
+## 2. Policy routing and bounded tool calling
+
+```mermaid
+flowchart TD
+    current["Current turn and up to four prior customer messages"]
+    current --> route["Tool-free routing completion"]
+    route --> valid{"Java validates the decision"}
+    valid -->|Invalid| error["Fail the turn before dispatch"]
+    valid -->|Clarify| clarify["Save clarification without tools"]
+    valid -->|Policy| retrieval["Run audited retrieval for up to three standalone topics"]
+    valid -->|General| loop["Enter bounded chat and business tool loop"]
+    loop -->|Optional knowledge search| retrieval
+    retrieval --> answer["Answer from evidence or abstain; publish no proposals"]
+```
+
+[`PolicyRouter`](../../src/main/java/com/AgentOps/agent/PolicyRouter.java) receives the current user message and up to four bounded prior user messages, without assistant replies or tool results. It asks for a structured decision without tools. The model can resolve follow-ups and is instructed to prioritize policy for mixed policy/action requests. Java validates the shape and bounds of the response; classification and rewritten queries remain model-dependent.
+
+The general path uses the following loop:
 
 ```mermaid
 sequenceDiagram
@@ -89,7 +106,12 @@ sequenceDiagram
     Admin->>API: Multipart upload or versioned replacement
     API->>Knowledge: Authorized file, source and category
     Knowledge->>DB: Check version if replacing and check for duplicates
-    Knowledge->>Knowledge: Extract normalized PDF or Markdown chunks
+    alt Markdown
+        Knowledge->>Knowledge: Split at section headings outside code fences
+    else Text PDF
+        Knowledge->>Knowledge: Extract and split by page
+    end
+    Knowledge->>Knowledge: Normalize and window oversized sections or pages
     loop Batches of up to 16 chunks
         Knowledge->>Gemini: Chunk text for embedding
         Gemini-->>Knowledge: Embedding vectors
@@ -105,7 +127,7 @@ sequenceDiagram
     Knowledge-->>Admin: Saved document metadata
 ```
 
-[`KnowledgeExtraction`](../../src/main/java/com/AgentOps/knowledge/KnowledgeExtraction.java) retains PDF page numbers and rejects empty or unsupported documents. Extraction and external embeddings happen before the write transaction. Invalid vectors or provider failure publish no document version; the final SQL version predicate and uniqueness constraints still apply if state changes during embedding. The [knowledge guide](../knowledge-base.md) contains limits and setup instructions.
+[`KnowledgeExtraction`](../../src/main/java/com/AgentOps/knowledge/KnowledgeExtraction.java) retains PDF page numbers and splits Markdown at ATX headings (`#` through `######`), keeping the title and opening prose with the first section. The 900-character window and 120-character overlap stay within a section or page. Existing stored chunks keep their original boundaries until replaced. Extraction and external embeddings happen before the write transaction. Invalid vectors or provider failure publish no document version; the final SQL version predicate and uniqueness constraints still apply if state changes during embedding. See the [knowledge guide](../knowledge-base.md).
 
 ## 4. Generative RAG and citation validation
 
@@ -119,20 +141,23 @@ sequenceDiagram
     participant Chat as Chat provider
     participant Store as ConversationStore
 
-    Agent->>Tools: Execute selected search using the current user question
-    Tools->>DB: Check for a compatible embedding space
-    opt Compatible index exists
-        Tools->>Gemini: Embed the bounded question
-        Gemini-->>Tools: Query vector
-        Tools->>DB: Search by cosine similarity with embedding space filter
-        DB-->>Tools: Top matches and document metadata
+    Note over Agent,Tools: Policy uses validated standalone topics. General fallback uses the current message.
+    loop Each allowed search until a topic has no usable passages
+        Agent->>Tools: Dispatch audited search for the topic
+        Tools->>DB: Check for a compatible embedding space
+        opt Compatible index exists
+            Tools->>Gemini: Embed the bounded question
+            Gemini-->>Tools: Query vector
+            Tools->>DB: Search by cosine similarity with embedding space filter
+            DB-->>Tools: Top matches and document metadata
+        end
+        Tools-->>Agent: Usable passages, if any
     end
-    Tools-->>Agent: Audited retrieval result and usable passages, if any
-    Agent->>Answer: Current question and retrieved passages
-    alt No usable passages
+    Agent->>Answer: Questions and deduplicated passages, or empty evidence
+    alt Knowledge disabled, budget insufficient, or a required topic had no usable passages
         Answer-->>Agent: Insufficient-evidence response
     else Usable passages
-        Answer->>Chat: Tool-free request with question and temporary source IDs
+        Answer->>Chat: Tool-free request with questions and temporary source IDs
         Chat-->>Answer: Structured claims, source IDs and quotes, or abstention
         Answer->>Answer: Validate structure, source IDs and verbatim quotes
         Answer-->>Agent: Validated answer, abstention or sourced excerpts
@@ -140,8 +165,8 @@ sequenceDiagram
     Agent->>Store: Persist reply and citation snapshots, with no proposals
 ```
 
-- **Isolation within the turn:** When a batch includes `search_knowledge`, the orchestrator takes the first such call, executes it instead of the sibling calls, and routes to the generator. Staged proposals or ticket-help offers from earlier rounds are not published. Retrieved passages are never added as tool results to the business-chat prompt.
-- **Isolation at the provider:** [`KnowledgeAnswerGenerator`](../../src/main/java/com/AgentOps/knowledge/KnowledgeAnswerGenerator.java) supplies trusted system instructions and a separate JSON user message containing the current question and passages labeled with temporary IDs. It sends no prior turns, business records, source metadata, tool definitions or callbacks. A returned tool call invalidates the synthesis.
+- **Isolation within the turn:** A policy route bypasses business tools and discards partial evidence if a required topic has no usable matches. When a general-path batch includes `search_knowledge`, the orchestrator takes the first such call instead of its siblings. Earlier proposals or ticket-help offers are discarded. Retrieved passages never enter the business-chat prompt.
+- **Isolation at the provider:** [`KnowledgeAnswerGenerator`](../../src/main/java/com/AgentOps/knowledge/KnowledgeAnswerGenerator.java) supplies trusted system instructions and a separate JSON user message containing the resolved question text (or the current message for fallback) and passages labeled with temporary IDs. It sends no prior turns, business records, source metadata, tool definitions or callbacks. A returned tool call invalidates the synthesis.
 - **Validation and storage:** Each claim needs a retrieved source and a verbatim supporting quote. Java numbers sources in first-use order, escapes generated claim text for Markdown, and snapshots citation metadata and evidence. A valid response may explicitly abstain for insufficient or conflicting evidence. Provenance checks cannot prove that a claim follows from a quote or that retrieval found all conflicting evidence.
 - **Isolation across turns:** If a stored assistant message contains citations, later tool-enabled prompts receive a fixed placeholder instead of the answer or excerpts. Abstention without citations uses backend-controlled text. Users can still submit arbitrary text in a future prompt; tool validation and authorization remain the controls for those requests.
 
@@ -229,7 +254,7 @@ sequenceDiagram
     end
 ```
 
-A missing chat key fails before a turn begins (HTTP 503). Upstream rate limits also map to 503, malformed replies to 502, and client-side provider timeouts to 504. An error before reply publication can leave the user message and tool audits without publishing the reply or proposals. The transport does not retry failed requests automatically; the internal-draft correction is an orchestration branch, and a valid tool request from that completion can rejoin normal dispatch. If query embedding or vector retrieval fails, the executor records a failed tool outcome with no passages, and chat takes the insufficient-evidence path; ingestion reports failure rather than committing partial data. Extractive fallback applies when lookup succeeded and synthesis failed its checks.
+A missing chat key fails before a turn begins (HTTP 503). Upstream rate limits also map to 503, malformed replies to 502, and client-side provider timeouts to 504. A failed routing request releases the turn claim without dispatching tools. An error before reply publication can leave the user message and tool audits without publishing the reply or proposals. The transport does not retry failed requests automatically; the internal-draft correction is an orchestration branch, and a valid tool request from that completion can rejoin normal dispatch. If query embedding or vector retrieval fails, the executor records a failed tool outcome with no passages, and chat takes the insufficient-evidence path; ingestion reports failure rather than committing partial data. Extractive fallback applies when lookup succeeded and synthesis failed its checks.
 
 ## 8. Authenticated read-only MCP execution
 

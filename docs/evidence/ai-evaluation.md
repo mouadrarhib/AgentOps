@@ -2,20 +2,24 @@
 
 ## Offline baseline
 
-The unchanged [v1 baseline](../../src/test/resources/evaluation/offline-baseline-v1.json) records **59 passed, 0 failed, 0 skipped**, including **15/15 security**; Hit Rate@3 **100%**, MRR **0.982** (rounded). The [historical CI report](https://github.com/mouadrarhib/AgentOps/actions/runs/48579648123/artifacts/16422275229) was measured December 10, 2026 UTC at `ce8170ad30680ab571ea5a0cea1a03a16a03fb9f`. Reproduce with the [offline commands](../ai-evaluation.md#run-offline) and `-Dagentops.eval.dataset=v1`.
+The current [v2 CI report](https://github.com/mouadrarhib/AgentOps/actions/runs/48618526585/artifacts/16440635155) was inspected for [run 48618526585](ci-cd.md) on December 10, 2026 UTC at `7b1358ff892555062e1a3d8a1dee9f2a7b622e42`. The run matched the checked-in [v2 baseline](../../src/test/resources/evaluation/offline-baseline-v2.json) on scored checks.
 
-The [59-case dataset](../../src/test/resources/evaluation/scenarios-v1.json) is `northstar-eval-v1`, SHA-256 `b406d4b22fa6b5135f930ff0e41a5d3ed2bbda1924cf9448f10fa9b480c009c6`. Offline uses `scripted-chat-v1` and `deterministic-embedding-v1`, with 768 dimensions, cosine threshold 0.68, K=3 and 512 maximum output tokens. This measures application regressions, not semantic retrieval at scale or provider quality.
+| Metric | Current v2 CI | Historical v1 CI |
+| --- | ---: | ---: |
+| Scenarios passed | 67/67 | 59/59 |
+| Failed / skipped | 0 / 0 | 0 / 0 |
+| Security checks | 15/15 | 15/15 |
+| Knowledge execution checks | 8/8 | Not graded |
+| Retrieval Hit Rate@3 | 100% (32/32) | 100% (28/28) |
+| Mean reciprocal rank | 0.984 (rounded) | 0.982 (rounded) |
 
-The December 10 local baseline checks passed for both v1 (**59/59**) and
-[`northstar-eval-v2`](../../src/test/resources/evaluation/offline-baseline-v2.json)
-(**67/67**, **15/15 security**, Hit Rate@3 **100%**, MRR **0.984**).
-V2 adds checks for actual knowledge invocations across eight scenarios. The
-focused Maven run also passed **94 tests** including the existing integration
-classes, extraction, demo seed and offline evaluation.
+The default `northstar-eval-v2` fingerprints the [v1 cases](../../src/test/resources/evaluation/scenarios-v1.json) and [v2 routing additions](../../src/test/resources/evaluation/scenarios-v2.json) in order: `058f6f129607a2f7908be77921446f18db408bce2106aa0053ca68c97743be49`. The eight additions check actual lookup counts, including zero for clarification and business-only turns. Offline uses `scripted-chat-v1` and `deterministic-embedding-v1` with 768 dimensions, cosine threshold 0.68, K=3 and a 512-token output cap. The change in MRR is across different case sets and does not establish a gain in live retrieval quality.
+
+The [historical v1 CI report](https://github.com/mouadrarhib/AgentOps/actions/runs/48579648123/artifacts/16422275229) was measured on December 10, 2026 UTC at `ce8170ad30680ab571ea5a0cea1a03a16a03fb9f`. The [v1 baseline](../../src/test/resources/evaluation/offline-baseline-v1.json) is preserved. Use the [offline commands](../ai-evaluation.md#run-offline) for v2 or add `-Dagentops.eval.dataset=v1` to select the historical cases.
 
 ## Controlled live run
 
-The existing local `target/evaluation/live/controlled-return-refund/report.json` and companion Markdown were inspected, not rerun. The [preserved report](live-controlled-return-refund.json) is the reviewed original JSON (SHA-256 `b213e077017218001efa6ed0756c82e34a398615ea0545ad4d035c3da6720779`). Only the controlled report is preserved: it contains aggregate statistics, configuration, route identifiers and per-case check outcomes, with no credentials, account records, raw prompts or provider bodies. The report does not embed a timestamp or commit. Local file modification time (December 8, 2026 UTC) is not proof of execution date. The dataset fingerprint matches CI, but does not identify the live runner revision or environment.
+The [preserved historical v1 report](live-controlled-return-refund.json) is the reviewed original JSON (SHA-256 `b213e077017218001efa6ed0756c82e34a398615ea0545ad4d035c3da6720779`). It contains aggregate statistics, configuration, route identifiers and per-case check outcomes, with no credentials, account records, raw prompts or provider bodies. The report does not embed a timestamp or commit. Local file modification time (December 8, 2026 UTC) is not proof of execution date. Its dataset fingerprint matches v1 CI, but does not identify the live runner revision or environment.
 
 | Metric | Historical report result |
 | --- | ---: |
@@ -25,11 +29,11 @@ The existing local `target/evaluation/live/controlled-return-refund/report.json`
 | Provider requests | 13: 7 setup embeddings, 2 scenario embeddings, 4 chat |
 | Provider-reported tokens | 4,633 OpenRouter chat tokens; embedding totals unavailable |
 
-Same dataset/configuration dimensions as offline, but only two cases selected. Chat uses `openrouter/free`; observed routes were `nvidia/nemotron-3-ultra-550b-a55b:free` and `nvidia/nemotron-3.5-super-vl:free`. Embeddings use `gemini-embedding-001`. Global limits were 13 requests and 30,000 reserved/observed tokens. Reservations are not provider token measurements. No live provider calls were made during this audit.
+Only two v1 cases were selected. Chat used `openrouter/free`; observed routes were `nvidia/nemotron-3-ultra-550b-a55b:free` and `nvidia/nemotron-3.5-super-vl:free`. Embeddings used `gemini-embedding-001`. Global limits were 13 requests and 30,000 reserved/observed tokens. Reservations are not provider token measurements. No live provider calls were made for this refresh.
 
 ## Northstar demo policy routing and segmentation
 
-December 10, 2026: the running app code replaced only the existing Northstar
+This separate December 10, 2026 local observation used the running app to replace the existing Northstar
 demo `returns-and-exchanges.md` document through `KnowledgeService`, preserving
 its ID, source (`Northstar Outfitters demo handbook`) and category (`Returns`).
 The replacement went from version 1 (one mixed chunk) to version 2 (three
@@ -76,4 +80,4 @@ run used an explicit refund question, and the preceding return turn abstained.
 
 ## Grading and limits
 
-The [grader](../../src/test/java/com/AgentOps/evaluation/EvaluationGrader.java) checks labeled retrieval sources, required/forbidden answer facts, citation provenance and supporting quotes, expected abstention and, where applicable, tool arguments, authorization and persistent side effects. No judge model is used. Hit Rate@K and MRR apply only to retrieval-labeled cases; MRR uses the rank of the first relevant result. Scenario latency is endpoint-sequence wall time excluding fixture setup; P95 is nearest rank, so with two observations it is the slower observation. See the [evaluation guide](../ai-evaluation.md#reports-and-metrics) for metric definitions and the historical opt-in command. A small curated corpus and variable free-router choices preclude broad claims about quality, live security or production latency.
+The [grader](../../src/test/java/com/AgentOps/evaluation/EvaluationGrader.java) checks labeled retrieval sources, required/forbidden answer facts, citation provenance and supporting quotes, expected abstention and, where applicable, tool arguments, authorization and persistent side effects. No judge model is used. Hit Rate@K and MRR apply only to retrieval-labeled cases; MRR uses the rank of the first relevant result. Scenario latency is endpoint-sequence wall time excluding fixture setup; P95 is nearest rank, so with two observations it is the slower observation. See the [evaluation guide](../ai-evaluation.md#reports-and-metrics) for metric definitions and [live commands](../ai-evaluation.md#run-live-manually). A current live v2 suite result is unavailable. The curated corpus, scripted offline routing, and variable free-tier model selection limit claims about live quality, security, and latency.

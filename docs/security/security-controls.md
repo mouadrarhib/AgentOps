@@ -56,4 +56,6 @@ Host and Origin checks complement authentication, not replace it. Native clients
 
 ## Follow-up verification
 
+The [current security verification matrix](../evidence/security-verification.md) links the latest CI artifacts, including **15/15 v2 offline security scenarios**. The historical Phase 3 audit at `cc1d8ac` covered 100 selected Maven tests, nine frontend tests, and 59 v1 offline scenarios, including 15 security scenarios. Neither result tests a live provider or deployed ingress.
+
 Use the [prioritized findings](threat-model.md#audit-findings-and-priorities) to select future tests. Verify proxy behavior and HTTPS separately before changing network exposure; use controlled data for provider egress and load checks. Revisit the threat model when adding tools, roles, document visibility rules, provider routes, or externally reachable endpoints.

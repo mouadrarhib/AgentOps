@@ -8,7 +8,7 @@ Policy text can contain instructions, and a model can invent sources or cite rea
 
 ## Decision
 
-Search from the current question. When there is usable evidence, synthesize in one separate, tool-free request containing the question and retrieved text with temporary source IDs. Validate the shape, source IDs and verbatim quotes in Java. Use fixed abstention or sourced excerpts when appropriate. End the knowledge turn without proposals and replace citation-bearing answers with a placeholder in later tool-enabled history.
+The original implementation searched from the current question. The current [policy router](../architecture/agent-orchestration.md#2-policy-routing-and-bounded-tool-calling) can resolve a turn into up to three standalone questions before retrieval; the general tool-loop fallback still searches from the current message. The isolation decision is unchanged: synthesize only from usable evidence in one tool-free request containing the question text and passages with temporary source IDs. Validate the shape, source IDs and verbatim quotes in Java. Use fixed abstention or sourced excerpts when appropriate. End the knowledge turn without proposals and replace citation-bearing answers with a placeholder in later tool-enabled history.
 
 ## Alternatives considered (retrospective)
 
