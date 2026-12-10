@@ -2,6 +2,8 @@
 
 [Project README](../../README.md) · [System design](system-design.md) · [Database design](database-design.md) · [Deployment](deployment.md)
 
+See the [threat model](../security/threat-model.md) for provider trust boundaries and [security controls](../security/security-controls.md) for approval and MCP enforcement.
+
 [`AgentServiceImpl`](../../src/main/java/com/AgentOps/services/servicesImp/AgentServiceImpl.java) owns the synchronous turn. Spring AI's [`AgentChatModelAdapter`](../../src/main/java/com/AgentOps/agent/AgentChatModelAdapter.java) sends tool schemas, not callbacks or executable services. The provider can choose text, propose a function name and arguments, or synthesize a policy answer. The backend chooses which schemas to expose, whether a returned call is valid, what data it may read, and when a write may commit.
 
 ## 1. Authenticated assistant request

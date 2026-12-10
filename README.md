@@ -203,6 +203,8 @@ To run backend checks locally, configure a **disposable** PostgreSQL 18 test dat
 
 **Architecture:** [System design](docs/architecture/system-design.md) · [Database design](docs/architecture/database-design.md) · [Agent orchestration](docs/architecture/agent-orchestration.md) · [Deployment](docs/architecture/deployment.md)
 
+**Decisions and security:** [Architecture decision records](docs/adr/README.md) · [Threat model](docs/security/threat-model.md) · [Security controls and verification](docs/security/security-controls.md)
+
 | Guide | What it covers |
 | --- | --- |
 | [Agent implementation](docs/AI_AGENT_IMPLEMENTATION.md) | API contracts, tool execution, persistence, concurrency, and failure semantics |

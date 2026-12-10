@@ -2,6 +2,8 @@
 
 [Project README](../../README.md) · [Database design](database-design.md) · [Agent orchestration](agent-orchestration.md) · [Deployment](deployment.md)
 
+For rationale and security evidence, see the [architecture decisions](../adr/README.md), [threat model](../security/threat-model.md), and [security controls](../security/security-controls.md).
+
 AgentOps is a customer support workspace for orders, tickets, and published policies. It is implemented as a React frontend and a single Spring Boot backend. REST, chat, and MCP reuse the same domain services for order and ticket access. The backend owns identity, authorization, and state changes; chat providers suggest actions and generate text.
 
 ## Requirements and implementation
