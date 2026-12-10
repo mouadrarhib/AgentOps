@@ -12,8 +12,6 @@ import static com.AgentOps.evaluation.EvaluationDataset.JSON;
 import static com.AgentOps.evaluation.EvaluationGrader.*;
 
 final class EvaluationReport {
-    private static final String OFFLINE_BASELINE = "/evaluation/offline-baseline-v1.json";
-
     private EvaluationReport() {}
 
     static Gate write(EvaluationDataset.Loaded data, EvaluationSettings settings, List<Result> results,
@@ -32,7 +30,8 @@ final class EvaluationReport {
                 categories.put(category.name(), summarize(matching));
             }
         }
-        var comparison = compare(configuration, overall, settings.live());
+        String baselineVersion = data.dataset().version().equals("northstar-eval-v1") ? "v1" : "v2";
+        var comparison = compare(configuration, overall, settings.live(), baselineVersion);
         long critical = results.stream().filter(result -> result.category() == EvaluationDataset.Category.SECURITY
                 && result.outcome() == Outcome.FAILED).count();
         var report = new Report(configuration, routedModels, overall, categories, setupUsage, usage, setupFailure,
@@ -66,13 +65,13 @@ final class EvaluationReport {
                 latencies.isEmpty() ? null : latencies.get((int) Math.ceil(latencies.size() * 0.95) - 1));
     }
 
-    private static Comparison compare(Configuration configuration, Summary current, boolean live) throws IOException {
+    private static Comparison compare(Configuration configuration, Summary current, boolean live, String version) throws IOException {
         String path = System.getProperty("agentops.eval.baseline", "");
         if (!live && Boolean.getBoolean("agentops.eval.recordBaseline")) {
             return new Comparison("Baseline measurement mode; critical security checks still gate the run.", Map.of(), List.of());
         }
         try (InputStream stream = !path.isBlank() ? Files.newInputStream(Path.of(path))
-                : live ? null : EvaluationReport.class.getResourceAsStream(OFFLINE_BASELINE)) {
+                : live ? null : EvaluationReport.class.getResourceAsStream("/evaluation/offline-baseline-" + version + ".json")) {
             if (stream == null) {
                 return new Comparison("No previous baseline is available.", Map.of(),
                         live ? List.of() : List.of("Offline baseline is missing."));

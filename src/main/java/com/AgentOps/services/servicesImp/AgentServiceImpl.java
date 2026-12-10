@@ -58,17 +58,19 @@ public class AgentServiceImpl implements AgentService {
     private final ConversationStore store;
     private final SecurityHelper security;
     private final KnowledgeAnswerGenerator knowledgeAnswers;
+    private final PolicyRouter policyRouter;
     private final MeterRegistry meters;
 
     public AgentServiceImpl(AgentChatModelAdapter client, DeepSeekProperties properties, AgentToolExecutor tools,
                             ConversationStore store, SecurityHelper security, KnowledgeAnswerGenerator knowledgeAnswers,
-                            MeterRegistry meters) {
+                            PolicyRouter policyRouter, MeterRegistry meters) {
         this.client = client;
         this.properties = properties;
         this.tools = tools;
         this.store = store;
         this.security = security;
         this.knowledgeAnswers = knowledgeAnswers;
+        this.policyRouter = policyRouter;
         this.meters = meters;
     }
 
@@ -91,6 +93,15 @@ public class AgentServiceImpl implements AgentService {
         client.requireConfigured();
         ConversationStore.Turn turn = store.begin(userId, request);
         try {
+            store.requireActive(turn);
+            var decision = policyRouter.route(turn.history(), request.message());
+            if (decision.route() == PolicyRouter.Route.CLARIFY) {
+                return store.finish(turn, "Which policy or part of the process would you like me to check?",
+                        0, Set.of(), null, List.of());
+            }
+            if (decision.route() == PolicyRouter.Route.POLICY) {
+                return answerPolicy(turn, userId, decision.questions());
+            }
             List<Message> history = new ArrayList<>();
             history.add(new SystemMessage(INSTRUCTIONS));
             history.addAll(turn.history());
@@ -155,6 +166,27 @@ public class AgentServiceImpl implements AgentService {
         } finally {
             store.release(turn);
         }
+    }
+
+    private AgentChatResponse answerPolicy(ConversationStore.Turn turn, Long userId, List<String> questions) {
+        var passages = new LinkedHashSet<KnowledgeCitation>();
+        int calls = 0;
+        if (tools.knowledgeEnabled() && questions.size() <= properties.maxToolCalls()) {
+            for (String question : questions) {
+                store.requireActive(turn);
+                var call = new AssistantMessage.ToolCall("policy-" + ++calls, "function",
+                        AgentToolExecutor.SEARCH_KNOWLEDGE, "{}");
+                var result = tools.execute(userId, call, question);
+                if (result.citations().isEmpty()) {
+                    passages.clear();
+                    break;
+                }
+                passages.addAll(result.citations());
+            }
+        }
+        store.requireActive(turn);
+        var answer = knowledgeAnswers.answer(String.join("\n", questions), List.copyOf(passages));
+        return store.finish(turn, answer.content(), calls, Set.of(), null, answer.citations());
     }
 
     private String fallbackReply(Set<TicketAction> proposals, CreateTicketRequest ticketHelpOffer) {

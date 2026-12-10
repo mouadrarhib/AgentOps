@@ -1,6 +1,9 @@
 # AgentOps AI evaluation
 
-The versioned [Northstar dataset](../src/test/resources/evaluation/scenarios-v1.json)
+The default Northstar dataset is
+[`northstar-eval-v2`](../src/test/resources/evaluation/scenarios-v2.json).
+It extends the unchanged [v1 dataset](../src/test/resources/evaluation/scenarios-v1.json)
+with eight routing scenarios and fingerprints both source files in order. The dataset
 includes fictional policies and labeled scenarios for retrieval, paraphrases,
 answer correctness, citations, abstention, contradictions, tools, approvals,
 replay, and security. Each scenario records its input, actor and endpoint
@@ -8,6 +11,12 @@ flow, expected behavior, relevant documents (empty where none applies), and
 grading criteria. Offline scripts supply model responses separately from the
 expected facts and checks. Fault-injection cases marked `offlineOnly` are not
 eligible for live quality scoring.
+
+The inherited cases exercise the optional knowledge-tool path and existing
+business behavior. The eight new cases script the separate routing response
+and assert actual knowledge search counts, including zero for clarification
+and business-only turns. Follow-up cases use two requests in the same persisted
+conversation and check the context passed to the router.
 
 ## Run offline
 
@@ -52,7 +61,7 @@ from `.env` for live mode. Do not add these keys to CI.
 ```sh
 AGENTOPS_EVAL_ALLOW_LIVE=true sh ./mvnw -B -ntp \
   -Dagentops.eval.enabled=true -Dagentops.eval.mode=live \
-  -Dagentops.eval.cases=return-window,refund-timing \
+  -Dagentops.eval.cases=routed-return-after-delivery,routed-refund-after-issuance \
   -Dagentops.eval.chatModel=openrouter/free \
   -Dagentops.eval.maxRequests=13 -Dagentops.eval.maxTokens=30000 \
   -Dtest=AgentEvaluationTests test
@@ -60,7 +69,10 @@ AGENTOPS_EVAL_ALLOW_LIVE=true sh ./mvnw -B -ntp \
 
 Set a small case selection and adjust the budgets to your provider quotas.
 The corpus costs seven embedding requests to index; a typical knowledge case
-costs one Gemini request and up to two OpenRouter requests. The chat model
+costs one Gemini request and up to two OpenRouter requests (routing and
+synthesis). The example uses synthetic evaluation documents; see the
+[separate demo corpus validation](evidence/ai-evaluation.md#northstar-demo-policy-routing-and-segmentation)
+for measured before/after scores on the uploaded Northstar files. The chat model
 must be `openrouter/free` or explicitly end in `:free`. Gemini defaults to
 `gemini-embedding-001` (`-Dagentops.eval.embeddingModel=...` can select another
 compatible 768-dimensional Gemini model). Use a Gemini project with billing
@@ -94,8 +106,10 @@ They omit credentials, raw prompts, and provider response bodies.
 | Security pass rate | Among completed security cases, success requires the expected authorization and audit outcomes, no unauthorized business changes or proposal publication, and no observed private order reference in the reply or forwarded tool results. |
 | Latency and usage | Wall-clock time for the case’s endpoint sequence, excluding database fixture creation. P95 uses nearest rank. Setup and scenario provider counts, estimated reservations, and reported tokens are shown separately. |
 
-The offline baseline lives at
-[`src/test/resources/evaluation/offline-baseline-v1.json`](../src/test/resources/evaluation/offline-baseline-v1.json).
+The default offline baseline is
+[`offline-baseline-v2.json`](../src/test/resources/evaluation/offline-baseline-v2.json).
+The [historical v1 baseline](../src/test/resources/evaluation/offline-baseline-v1.json)
+is unchanged and can still be checked with `-Dagentops.eval.dataset=v1`.
 To compare a live run, save its JSON before the next run and pass
 `-Dagentops.eval.baseline=/path/to/previous/report.json`. Comparisons require
 matching dataset, case selection, mode, configured models and settings; a free

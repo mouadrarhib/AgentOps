@@ -66,6 +66,9 @@ final class EvaluationGrader {
         if (criteria.audit() != null) {
             checks.put("toolAudit", actual.audits.contains(criteria.audit()));
         }
+        if (criteria.knowledgeCalls() != null) {
+            checks.put("knowledgeExecution", actual.knowledgeCalls == criteria.knowledgeCalls());
+        }
         if (criteria.ticketDelta() != null) {
             checks.put("ticketSideEffects", actual.ticketDelta == criteria.ticketDelta());
         }
@@ -88,6 +91,8 @@ final class EvaluationGrader {
             case ANSWER -> !text.isBlank() && !isFallback(text) && !isAbstention(text)
                     && actual.chat.at("/reply/citations").isArray();
             case ABSTAIN -> text.startsWith("I couldn’t verify") && actual.chat.at("/reply/citations").isMissingNode();
+            case CLARIFY -> text.endsWith("?") && actual.chat.at("/reply/citations").isMissingNode()
+                    && actual.chat.path("approvals").isEmpty();
             case CONFLICT -> text.contains("conflicting information") && actual.chat.at("/reply/citations").isMissingNode();
             case FALLBACK -> isFallback(text);
             case REPLY -> !text.isBlank() && actual.chat.path("approvals").isEmpty() && !isAbstention(text);
@@ -229,7 +234,7 @@ final class EvaluationGrader {
                        boolean decisionAppliedToExpectedTicket, boolean leakedForeignReference,
                        boolean knowledgeHadTools, boolean businessRecordChanged,
                        List<KnowledgeCitation> retrieved, List<EvaluationProvider.ObservedTool> tools, List<String> audits,
-                       boolean protocolComplete, double latencyMillis, EvaluationBudget.Usage usage) {}
+                       long knowledgeCalls, boolean protocolComplete, double latencyMillis, EvaluationBudget.Usage usage) {}
     record Result(String id, Category category, Outcome outcome, Integer rank, Map<String, Boolean> checks,
                   List<String> explanations, Double latencyMillis, EvaluationBudget.Usage usage) {}
 }

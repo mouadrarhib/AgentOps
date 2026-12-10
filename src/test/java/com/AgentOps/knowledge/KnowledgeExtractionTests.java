@@ -37,6 +37,32 @@ class KnowledgeExtractionTests {
     }
 
     @Test
+    void keepsMarkdownPolicySectionsWholeAndIgnoresHeadingsInsideCodeFences() {
+        var chunks = KnowledgeExtraction.extract("policy.md", """
+                # Northstar policies
+                Fictional customer policy.
+
+                ## Returns
+                Return unused items within 21 days.
+
+                ## Exchanges
+                Exchanges depend on stock.
+                ~~~markdown
+                ## Example, not a new section
+                ~~~
+
+                ## Refunds
+                Banks post refunds after issuance.
+                """.getBytes(StandardCharsets.UTF_8));
+        assertEquals(3, chunks.size());
+        assertEquals(new KnowledgeExtraction.Chunk(
+                "# Northstar policies Fictional customer policy. ## Returns Return unused items within 21 days.", null, 1),
+                chunks.get(0));
+        assertTrue(chunks.get(1).content().contains("Example, not a new section"));
+        assertEquals(new KnowledgeExtraction.Chunk("## Refunds Banks post refunds after issuance.", null, 3), chunks.get(2));
+    }
+
+    @Test
     void chunksMarkdownAndRejectsEmptyOrInvalidInput() {
         var chunks = KnowledgeExtraction.extract("faq.md", "Returns and delivery FAQ. ".repeat(120).getBytes(StandardCharsets.UTF_8));
         assertTrue(chunks.size() > 1);

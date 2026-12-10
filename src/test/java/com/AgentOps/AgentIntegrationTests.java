@@ -1006,9 +1006,18 @@ class AgentIntegrationTests {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/api/v1/chat/completions", exchange -> {
                 try {
-                    INPUTS.add(JSON.readTree(exchange.getRequestBody()));
-                    AUTH_HEADERS.add(exchange.getRequestHeaders().getFirst("Authorization"));
-                    StubResponse response = OUTPUTS.poll();
+                    JsonNode request = JSON.readTree(exchange.getRequestBody());
+                    StubResponse response;
+                    if (request.at("/messages/0/content").asString("").startsWith("Route the latest customer message")) {
+                        // Legacy scripts exercise business orchestration and the optional search backstop.
+                        response = new StubResponse(200, JSON.writeValueAsString(Map.of("choices", List.of(Map.of(
+                                "finish_reason", "stop", "message", Map.of("role", "assistant",
+                                        "content", "{\"route\":\"general\",\"questions\":[]}"))))));
+                    } else {
+                        INPUTS.add(request);
+                        AUTH_HEADERS.add(exchange.getRequestHeaders().getFirst("Authorization"));
+                        response = OUTPUTS.poll();
+                    }
                     if (response == null) { response = new StubResponse(500, "No scripted response"); }
                     byte[] bytes = response.status() == 200 ? providerEnvelope(response.body())
                             : response.body().getBytes(StandardCharsets.UTF_8);

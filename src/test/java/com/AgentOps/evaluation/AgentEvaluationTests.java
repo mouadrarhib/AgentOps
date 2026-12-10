@@ -68,6 +68,7 @@ class AgentEvaluationTests {
     @MockitoSpyBean KnowledgeService knowledge;
     @MockitoSpyBean(name = "knowledgeEmbeddingModel") EmbeddingModel embeddings;
     private List<KnowledgeCitation> retrieved = List.of();
+    private int knowledgeCalls;
 
     private static class Run {
         static final EvaluationSettings SETTINGS = EvaluationSettings.load();
@@ -209,7 +210,10 @@ class AgentEvaluationTests {
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
             var passages = (List<KnowledgeCitation>) invocation.callRealMethod();
-            retrieved = List.copyOf(passages);
+            knowledgeCalls++;
+            var combined = new LinkedHashSet<>(retrieved);
+            combined.addAll(passages);
+            retrieved = List.copyOf(combined);
             return passages;
         }).when(knowledge).search(anyString());
     }
@@ -234,7 +238,9 @@ class AgentEvaluationTests {
                 input = input.replace(replacement.getKey(), replacement.getValue().toString());
             }
             retrieved = List.of();
-            Run.PROVIDER.begin(Run.SETTINGS.live() ? List.of() : EvaluationScripts.forScenario(scenario.mock(), keys));
+            knowledgeCalls = 0;
+            Run.PROVIDER.begin(Run.SETTINGS.live() ? List.of() : EvaluationScripts.forScenario(scenario.mock(), keys),
+                    scenario.criteria().knowledgeCalls() != null);
             started = System.nanoTime();
             var flow = flow(scenario, actor, other, input, ticketsBefore);
             double elapsed = (System.nanoTime() - started) / 1_000_000.0;
@@ -260,7 +266,8 @@ class AgentEvaluationTests {
                     flow.replayedSameReceipt, decisionApplied(flow, order, ownTicket), leaked,
                     Run.PROVIDER.knowledgeHadTools(), recordChanged, retrieved,
                     Run.PROVIDER.tools(), audits.findAll().stream().map(audit -> audit.getResultStatus().name()).toList(),
-                    Run.PROVIDER.protocolComplete(), elapsed, usage), substitutions);
+                     knowledgeCalls, Run.PROVIDER.protocolComplete() && (scenario.priorMessage() == null
+                             || Run.PROVIDER.routedFollowup(scenario.priorMessage(), input)), elapsed, usage), substitutions);
         } catch (Exception failure) {
             return new Result(scenario.id(), scenario.category(), Outcome.FAILED, scenario.evidence().isEmpty() ? null : 0,
                     Map.of("runnerExecution", false), List.of("Scenario could not complete: " + failure.getClass().getSimpleName()),
@@ -274,8 +281,20 @@ class AgentEvaluationTests {
             var actual = request(get(KNOWLEDGE), scenario.role() == Role.ANONYMOUS ? null : actor);
             return new FlowResult(actual.status, empty, empty, 0, true);
         }
+        var payload = new LinkedHashMap<String, Object>();
+        if (scenario.priorMessage() != null) {
+            var prior = request(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
+                    .content(JSON.writeValueAsBytes(Map.of("message", scenario.priorMessage()))), actor);
+            if (prior.status != 200 || !prior.body.at("/reply/citations").isArray() || knowledgeCalls != 1) {
+                throw new IllegalStateException("The preceding turn did not produce a grounded policy answer.");
+            }
+            payload.put("conversationId", prior.body.path("conversationId").asString());
+            retrieved = List.of();
+            knowledgeCalls = 0;
+        }
+        payload.put("message", input);
         var chat = request(post("/agent/chat").contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsBytes(Map.of("message", input))), scenario.role() == Role.ANONYMOUS ? null : actor);
+                .content(JSON.writeValueAsBytes(payload)), scenario.role() == Role.ANONYMOUS ? null : actor);
         int beforeDecision = Math.toIntExact(tickets.count() - ticketsBefore);
         if (scenario.flow() == Flow.CHAT || chat.status != 200) {
             return new FlowResult(chat.status, chat.body, empty, beforeDecision, true);

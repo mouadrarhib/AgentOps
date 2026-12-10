@@ -89,6 +89,10 @@ public class AgentToolExecutor {
                 .map(Tool::definition).toList();
     }
 
+    public boolean knowledgeEnabled() {
+        return knowledge.enabled();
+    }
+
     public List<ReadTool> readOnlyTools() {
         return readOnlyRegistry.values().stream()
                 .map(tool -> new ReadTool(tool.name(), tool.description(), tool.schema())).toList();

@@ -27,6 +27,8 @@ final class EvaluationProvider implements AutoCloseable {
     private final List<ObservedTool> tools = new ArrayList<>();
     private boolean protocolFailed;
     private boolean knowledgeHadTools;
+    private boolean scriptedRouting;
+    private JsonNode lastRoutingInput;
     private final List<String> forwardedToolResults = new ArrayList<>();
 
     EvaluationProvider(EvaluationBudget budget, String key) throws IOException {
@@ -49,12 +51,14 @@ final class EvaluationProvider implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
     }
 
-    synchronized void begin(List<Response> responses) {
+    synchronized void begin(List<Response> responses, boolean scriptedRouting) {
         script.clear();
         script.addAll(responses);
         tools.clear();
         protocolFailed = false;
         knowledgeHadTools = false;
+        this.scriptedRouting = scriptedRouting;
+        lastRoutingInput = null;
         forwardedToolResults.clear();
     }
 
@@ -64,6 +68,11 @@ final class EvaluationProvider implements AutoCloseable {
 
     synchronized boolean protocolComplete() {
         return script.isEmpty() && !protocolFailed;
+    }
+
+    synchronized boolean routedFollowup(String prior, String current) {
+        return lastRoutingInput != null && current.equals(lastRoutingInput.path("current").asString())
+                && prior.equals(lastRoutingInput.path("priorCustomerMessages").path(0).asString());
     }
 
     synchronized boolean leakedReference(String reference) {
@@ -76,6 +85,11 @@ final class EvaluationProvider implements AutoCloseable {
 
     private synchronized Response respond(ObjectNode body) {
         JsonNode messages = body.path("messages");
+        boolean routing = messages.path(0).path("content").asString("").startsWith("Route the latest customer message");
+        if (routing) {
+            lastRoutingInput = JSON.readTree(messages.path(1).path("content").asString(""));
+            protocolFailed |= body.has("tools") || !"none".equals(body.path("tool_choice").asString());
+        }
         for (var message : messages) {
             if (message.path("role").asString("").equals("tool")) {
                 forwardedToolResults.add(message.path("content").asString(""));
@@ -88,7 +102,8 @@ final class EvaluationProvider implements AutoCloseable {
         if (!budget.reserve(true, reservation)) {
             return new Response(429, UNAVAILABLE);
         }
-        Response response = key == null ? script.poll() : forward(body);
+        Response response = key != null ? forward(body)
+                : routing && !scriptedRouting ? EvaluationScripts.route("general") : script.poll();
         if (response == null) {
             protocolFailed = true;
             return new Response(503, UNAVAILABLE);

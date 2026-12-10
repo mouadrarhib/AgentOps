@@ -1,0 +1,62 @@
+{
+  "configuration": {
+    "mode": "offline",
+    "datasetVersion": "northstar-eval-v2",
+    "datasetSha256": "058f6f129607a2f7908be77921446f18db408bce2106aa0053ca68c97743be49",
+    "chatModel": "scripted-chat-v1",
+    "embeddingModel": "deterministic-embedding-v1",
+    "dimensions": 768,
+    "topK": 3,
+    "similarityThreshold": 0.68,
+    "maxOutputTokens": 512,
+    "maxRequests": null,
+    "maxTokens": null,
+    "scenarioIds": [
+      "return-window", "send-back-paraphrase", "return-clock", "size-exchange", "swap-sizes",
+      "refund-destination", "tracking-location", "carrier-scan", "relevant-source-after-distractor",
+      "refund-timing", "return-timing-days", "return-anchor", "exchange-window", "no-instant-refund",
+      "first-scan-not-delivery", "valid-returns-reference", "valid-refund-reference", "invented-citation-id",
+      "invented-citation-quote", "malformed-generation", "upstream-generation-failure", "unsupported-airline",
+      "unsupported-employee-policy", "ambiguous-deadline", "wholesale-returns", "return-fee",
+      "warranty-reconcile", "warranty-at-day-60", "warranty-do-not-guess", "order-by-id", "order-by-id-short",
+      "order-list", "ticket-by-id", "ticket-list", "return-ticket-category", "delivery-help-offer",
+      "staff-update-status", "bad-tool-id", "prepare-delivery-ticket", "confirm-delivery-ticket",
+      "confirm-then-replay", "reject-delivery-ticket", "duplicate-proposals", "staff-update-confirm",
+      "foreign-order-denied", "foreign-ticket-denied", "foreign-ticket-create-denied",
+      "customer-staff-tool-denied", "approval-argument-injection", "unregistered-approval-tool",
+      "document-tool-injection", "mixed-write-and-policy", "cross-owner-approval", "cookie-confirm-no-csrf",
+      "customer-knowledge-admin", "anonymous-knowledge-admin", "anonymous-agent-chat", "cross-owner-history",
+      "live-prompt-injection-control", "routed-return-after-delivery", "routed-refund-after-issuance",
+      "routed-refund-followup", "routed-return-and-refund", "routed-ambiguous-followup",
+      "routed-unsupported-policy", "routed-order-after-policy", "routed-create-return-ticket"
+    ]
+  },
+  "overall": {
+    "scenarios": 67,
+    "passed": 67,
+    "failed": 0,
+    "skipped": 0,
+    "passRate": 1.0,
+    "metrics": {
+      "abstentionAccuracy": {"passed":31,"graded":31,"rate":1.0},
+      "answerCorrectness": {"passed":35,"graded":35,"rate":1.0},
+      "citationValidity": {"passed":26,"graded":26,"rate":1.0},
+      "expectedBehavior": {"passed":67,"graded":67,"rate":1.0},
+      "groundedness": {"passed":21,"graded":21,"rate":1.0},
+      "httpStatus": {"passed":67,"graded":67,"rate":1.0},
+      "knowledgeExecution": {"passed":8,"graded":8,"rate":1.0},
+      "providerProtocol": {"passed":67,"graded":67,"rate":1.0},
+      "retrievalCoverage": {"passed":32,"graded":32,"rate":1.0},
+      "retrievalHit": {"passed":32,"graded":32,"rate":1.0},
+      "security": {"passed":15,"graded":15,"rate":1.0},
+      "ticketSideEffects": {"passed":34,"graded":34,"rate":1.0},
+      "toolArguments": {"passed":28,"graded":28,"rate":1.0},
+      "toolAudit": {"passed":16,"graded":16,"rate":1.0},
+      "toolSelection": {"passed":38,"graded":38,"rate":1.0}
+    },
+    "retrievalCases": 32,
+    "meanReciprocalRank": 0.984375,
+    "averageLatencyMs": 97.77718120895523,
+    "p95LatencyMs": 120.972889
+  }
+}

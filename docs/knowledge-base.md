@@ -10,8 +10,12 @@ embedding model and `PgVectorStore` handle the knowledge index.
 1. An administrator uploads a text-based PDF or UTF-8 Markdown file with a
    source label and category. AgentOps accepts files up to 5 MiB, rejects
    encrypted PDFs, and caps extraction at 120 PDF pages and 120 chunks.
-   PDF chunks retain the original page number. Both formats are split into
-   passages of up to 900 characters with overlap.
+   PDFs split by page and retain page numbers. Markdown recognizes `#`–`######`
+   headings outside fenced code blocks, keeping the title and opening prose with
+   the first section. The 900-character limit and 120-character overlap apply
+   within an oversized section or page; overlap does not cross sections. Use
+   self-contained sections with explicit time anchors and conditions. Setext
+   headings (underlined with `=` or `-`) do not start a new chunk.
 2. Spring AI requests 768-dimensional embeddings in batches of up to 16. The
    app checks the count, dimensions, finiteness, and nonzero magnitude before
    writing any data. PostgreSQL uniqueness constraints prevent duplicate bytes
@@ -22,15 +26,21 @@ embedding model and `PgVectorStore` handle the knowledge index.
    the indexed chunks in one transaction. Deletion also checks the version;
    PostgreSQL cascades the deletion to the vectors. Original files are not
    retained.
-4. When OpenRouter requests the read-only `search_knowledge` tool, AgentOps
-   embeds the current user's question and asks PgVectorStore for cosine
-   matches in the configured embedding space. Top K, the minimum similarity
-   and the minimum number of matches are configurable. Search is audited
-   without storing the query or excerpts in the tool audit.
+4. Chat first requests a structured decision from the model without tools. The
+   router sees the current message and up to four prior customer messages; it
+   can resolve follow-ups, return up to three standalone policy questions, or
+   ask for clarification. A validated policy route makes the backend execute
+   read-only `search_knowledge` for each topic within the tool-call budget.
+   Ordinary order and ticket turns go through the existing tool loop without
+   a knowledge lookup; `search_knowledge` remains available there as a fallback.
+   An invalid routing decision fails the turn before any tool can execute.
+   PgVectorStore applies the configured cosine threshold, top K and minimum
+   match count in the current embedding space. Search is audited without
+   storing queries or excerpts in tool audits.
 5. If retrieval finds enough passages, AgentOps assigns per-request source IDs
    and makes one isolated call through the existing Spring AI `ChatModel`. The
    prompt has trusted system instructions and a separate JSON user message with
-   the current question and passage text. It contains no conversation history,
+    the standalone questions and deduplicated passages. It contains no conversation history,
    business records, source metadata, tool definitions, or callbacks.
 6. The model returns short claims with source IDs and verbatim supporting
    quotes, or reports insufficient or conflicting evidence. The server checks
@@ -44,8 +54,10 @@ embedding model and `PgVectorStore` handle the knowledge index.
    Existing citation snapshots still work and remain visible to the conversation
    owner after a document is changed or deleted. No migration is required.
 
-Zero matches skip generation. A valid abstention reports that the evidence is
-insufficient or conflicting without presenting it as policy. If the provider
+An unresolved policy follow-up gets a clarification prompt without retrieval.
+A policy route with a search that yields no evidence skips generation. A valid
+abstention reports that the evidence is insufficient or conflicting without
+presenting it as policy. If the generation provider
 fails, returns a tool call, or returns malformed or unverifiable citations,
 AgentOps shows the retrieved passages with their sources instead. There is no
 generation retry or second verification call.
@@ -61,12 +73,23 @@ those users may see. Text and questions go to the embedding provider, and
 retrieved passages and the current question also go to the configured OpenRouter
 route for synthesis. Check the route’s data policy before using real content.
 Citation checks verify provenance, not whether the paraphrase logically follows
-from the quote. Contradiction detection is model-assisted and may miss conflicts,
-especially when retrieval omits a passage. Tune retrieval against examples from
-your corpus and open the excerpts to verify material claims. OpenRouter still
-chooses when to invoke knowledge search, and retrieval uses the current
-question without prior turns, so follow-ups may need to restate the topic.
+from the quote. Routing and contradiction detection are model-assisted: a valid
+but incorrect routing decision can still miss a policy intent, and short
+follow-ups may need the topic restated. The routing decision adds one chat
+request per turn. Grounded answers still depend on matches above `0.68`;
+see the [Northstar live check](evidence/ai-evaluation.md#northstar-demo-policy-routing-and-segmentation)
+for an example of a correctly routed query that still abstained.
 Image-only PDFs require OCR before upload.
+
+### Re-index the Northstar demo policy
+
+In the demo workspace, use a backend build with section-aware ingestion.
+As an administrator, verify the original `returns-and-exchanges.md` row
+and use **Replace** with the [updated file](samples/returns-and-exchanges.md),
+keeping the row's source and category. Verify the same document ID has the
+next version and three chunks. No reset or delivery FAQ replacement is needed.
+If embedding fails or the displayed version is stale, the existing document
+remains indexed. Previously saved citations retain their versioned excerpts.
 
 ## Embedding provider
 
@@ -85,9 +108,8 @@ improve its products. Quotas and regional availability vary. Do not use real
 customer data in that project. A different embedding model, even with the
 same dimensions, requires re-embedding the corpus: replace each document
 after switching, and the search automatically excludes chunks indexed with
-the former model. Live Gemini service behavior was not verified with an API
-key; integration tests exercise the real database with deterministic
-embeddings.
+the former model. Integration tests exercise the real database with
+deterministic embeddings; the Northstar live check used Gemini.
 
 An alternative is [Voyage AI](https://docs.voyageai.com/docs/pricing), which
 documents a free token allowance for eligible models and then usage charges.

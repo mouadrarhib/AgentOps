@@ -122,6 +122,10 @@ public class AgentChatModelAdapter {
         return output.getText();
     }
 
+    public String completeRouting(List<Message> messages) {
+        return complete(messages, List.of(), Math.min(256, properties.maxOutputTokens()), "policy_routing").getText();
+    }
+
     private AssistantMessage complete(List<Message> messages, List<Map<String, Object>> tools, int maxOutputTokens,
                                       String purpose) {
         requireConfigured();
@@ -144,7 +148,7 @@ public class AgentChatModelAdapter {
         String outcome = "failure";
         try {
             var output = request(new Prompt(messages, options), purpose);
-            if ("rag_generation".equals(purpose) && output.hasToolCalls()) {
+            if (("rag_generation".equals(purpose) || "policy_routing".equals(purpose)) && output.hasToolCalls()) {
                 throw invalidResponse();
             }
             outcome = "success";

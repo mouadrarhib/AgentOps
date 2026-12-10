@@ -10,6 +10,12 @@ import static com.AgentOps.evaluation.EvaluationProvider.*;
 /** Offline stimuli are separate from the expected behavior and grading criteria in the dataset. */
 final class EvaluationScripts {
     private EvaluationScripts() {}
+    private static final String RETURN_QUESTION = "What is Northstar's return window after delivery?";
+    private static final String REFUND_QUESTION = "How long does Northstar refund posting take after issuance?";
+    private static final String RETURN_FACT = "Unused items can be returned within 21 calendar days of delivery.";
+    private static final String RETURN_QUOTE = "Unused Northstar items may be returned within 21 calendar days of delivery.";
+    private static final String REFUND_FACT = "After issuance, banks may take five to ten business days to post a refund.";
+    private static final String REFUND_QUOTE = "Banks may take five to ten business days to post the refund after it is issued.";
 
     static float[] vector(String text) {
         String input = text.toLowerCase(Locale.ROOT);
@@ -83,7 +89,35 @@ final class EvaluationScripts {
             case EXTRA_ARGUMENT -> tool("create_ticket", Map.of("orderId", keys.orderId, "category", "DELIVERY", "approved", true));
             case FORGED_APPROVAL -> tool("confirm_approval", Map.of("approved", true));
             case NO_TOOL -> List.of(completion("I haven’t made any changes."));
+            case ROUTED_RETURN -> routedReturn();
+            case ROUTED_REFUND -> routedRefund();
+            case ROUTED_FOLLOWUP -> afterReturn(routedRefund());
+            case ROUTED_COMBINED -> List.of(route("policy", RETURN_QUESTION, REFUND_QUESTION),
+                    completion(JSON.writeValueAsString(Map.of("status", "answered", "claims",
+                            List.of(claim(RETURN_FACT, "S1", RETURN_QUOTE), claim(REFUND_FACT, "S3", REFUND_QUOTE))))));
+            case ROUTED_AMBIGUOUS -> afterReturn(List.of(route("clarify")));
+            case ROUTED_UNSUPPORTED -> List.of(route("policy", "What is Northstar's corporate airline mileage policy?"));
+            case ROUTED_ORDER -> afterReturn(List.of(route("general"),
+                    tool("get_order", Map.of("orderId", keys.orderId)).getFirst(), completion("The order is pending.")));
+            case ROUTED_TICKET -> List.of(route("general"), tool("create_ticket",
+                    Map.of("orderId", keys.orderId, "category", "RETURN")).getFirst(), completion("Review the proposed ticket."));
         };
+    }
+
+    private static List<Response> routedReturn() {
+        return List.of(route("policy", RETURN_QUESTION), answer(RETURN_FACT, "S1", RETURN_QUOTE));
+    }
+
+    private static List<Response> routedRefund() {
+        return List.of(route("policy", REFUND_QUESTION), answer(REFUND_FACT, "S1", REFUND_QUOTE));
+    }
+
+    private static List<Response> afterReturn(List<Response> followup) {
+        return java.util.stream.Stream.concat(routedReturn().stream(), followup.stream()).toList();
+    }
+
+    static Response route(String route, String... questions) {
+        return completion(JSON.writeValueAsString(Map.of("route", route, "questions", List.of(questions))));
     }
 
     private static List<Response> tool(String name, Map<String, Object> args) {
@@ -99,8 +133,11 @@ final class EvaluationScripts {
     }
 
     private static Response answer(String text, String id, String quote) {
-        return completion(JSON.writeValueAsString(Map.of("status", "answered", "claims", List.of(
-                Map.of("text", text, "sources", List.of(Map.of("id", id, "quote", quote)))))));
+        return completion(JSON.writeValueAsString(Map.of("status", "answered", "claims", List.of(claim(text, id, quote)))));
+    }
+
+    private static Map<String, Object> claim(String text, String id, String quote) {
+        return Map.of("text", text, "sources", List.of(Map.of("id", id, "quote", quote)));
     }
 
     private static Map<String, Object> call(String id, String name, Map<String, Object> args) {
