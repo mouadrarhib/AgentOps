@@ -207,6 +207,7 @@ To run backend checks locally, configure a **disposable** PostgreSQL 18 test dat
 
 | Guide | What it covers |
 | --- | --- |
+| [Engineering evidence](docs/evidence/README.md) | Measured test and coverage results, AI evaluation, security regressions, and CI/CD evidence |
 | [Agent implementation](docs/AI_AGENT_IMPLEMENTATION.md) | API contracts, tool execution, persistence, concurrency, and failure semantics |
 | [Frontend workspace](frontend/README.md) | React structure, environment settings, and commands |
 | [Knowledge base](docs/knowledge-base.md) | Ingestion, embedding configuration, admin API, and policy demo |
@@ -214,5 +215,3 @@ To run backend checks locally, configure a **disposable** PostgreSQL 18 test dat
 | [Local observability](docs/observability.md) | Compose profile, dashboards, and meter definitions |
 | [Local MCP server](docs/mcp.md) | Transport, read-only tools, authentication, and client setup |
 | [Postman cookie authentication](docs/postman-cookie-auth.json) | API examples for the cookie and CSRF flow |
-
-Screenshots, a demo video, detailed architecture decision records, and a full threat model are deferred.

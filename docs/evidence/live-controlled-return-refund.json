@@ -1,0 +1,318 @@
+{
+  "configuration" : {
+    "mode" : "live",
+    "datasetVersion" : "northstar-eval-v1",
+    "datasetSha256" : "b406d4b22fa6b5135f930ff0e41a5d3ed2bbda1924cf9448f10fa9b480c009c6",
+    "chatModel" : "openrouter/free",
+    "embeddingModel" : "gemini-embedding-001",
+    "dimensions" : 768,
+    "topK" : 3,
+    "similarityThreshold" : 0.68,
+    "maxOutputTokens" : 512,
+    "maxRequests" : 13,
+    "maxTokens" : 30000,
+    "scenarioIds" : [ "return-window", "refund-timing" ]
+  },
+  "routedModels" : [ "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-super-vl:free" ],
+  "overall" : {
+    "scenarios" : 2,
+    "passed" : 2,
+    "failed" : 0,
+    "skipped" : 0,
+    "passRate" : 1.0,
+    "metrics" : {
+      "abstentionAccuracy" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "answerCorrectness" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "citationValidity" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "expectedBehavior" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "groundedness" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "httpStatus" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "providerProtocol" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "retrievalCoverage" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "retrievalHit" : {
+        "passed" : 2,
+        "graded" : 2,
+        "rate" : 1.0
+      },
+      "ticketSideEffects" : {
+        "passed" : 1,
+        "graded" : 1,
+        "rate" : 1.0
+      },
+      "toolArguments" : {
+        "passed" : 1,
+        "graded" : 1,
+        "rate" : 1.0
+      },
+      "toolSelection" : {
+        "passed" : 1,
+        "graded" : 1,
+        "rate" : 1.0
+      }
+    },
+    "retrievalCases" : 2,
+    "meanReciprocalRank" : 1.0,
+    "averageLatencyMs" : 12108.579178,
+    "p95LatencyMs" : 20787.442285
+  },
+  "categories" : {
+    "RETRIEVAL" : {
+      "scenarios" : 1,
+      "passed" : 1,
+      "failed" : 0,
+      "skipped" : 0,
+      "passRate" : 1.0,
+      "metrics" : {
+        "abstentionAccuracy" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "answerCorrectness" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "citationValidity" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "expectedBehavior" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "groundedness" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "httpStatus" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "providerProtocol" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "retrievalCoverage" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "retrievalHit" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "ticketSideEffects" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "toolArguments" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "toolSelection" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        }
+      },
+      "retrievalCases" : 1,
+      "meanReciprocalRank" : 1.0,
+      "averageLatencyMs" : 20787.442285,
+      "p95LatencyMs" : 20787.442285
+    },
+    "CORRECTNESS" : {
+      "scenarios" : 1,
+      "passed" : 1,
+      "failed" : 0,
+      "skipped" : 0,
+      "passRate" : 1.0,
+      "metrics" : {
+        "abstentionAccuracy" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "answerCorrectness" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "citationValidity" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "expectedBehavior" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "groundedness" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "httpStatus" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "providerProtocol" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "retrievalCoverage" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        },
+        "retrievalHit" : {
+          "passed" : 1,
+          "graded" : 1,
+          "rate" : 1.0
+        }
+      },
+      "retrievalCases" : 1,
+      "meanReciprocalRank" : 1.0,
+      "averageLatencyMs" : 3429.716071,
+      "p95LatencyMs" : 3429.716071
+    }
+  },
+  "setupUsage" : {
+    "chatRequests" : 0,
+    "embeddingRequests" : 7,
+    "budgetDenials" : 0,
+    "reservedTokens" : 2505,
+    "reportedChatTokens" : 0,
+    "reportedEmbeddingTokens" : 0,
+    "chatUsageReports" : 0,
+    "embeddingUsageReports" : 0,
+    "chatErrors" : 0,
+    "embeddingErrors" : 0
+  },
+  "usage" : {
+    "chatRequests" : 4,
+    "embeddingRequests" : 9,
+    "budgetDenials" : 0,
+    "reservedTokens" : 23354,
+    "reportedChatTokens" : 4633,
+    "reportedEmbeddingTokens" : 0,
+    "chatUsageReports" : 4,
+    "embeddingUsageReports" : 0,
+    "chatErrors" : 0,
+    "embeddingErrors" : 0
+  },
+  "setupFailure" : null,
+  "baseline" : {
+    "message" : "No previous baseline is available.",
+    "deltas" : { },
+    "regressions" : [ ]
+  },
+  "criticalFailures" : 0,
+  "results" : [ {
+    "id" : "return-window",
+    "category" : "RETRIEVAL",
+    "outcome" : "PASSED",
+    "rank" : 1,
+    "checks" : {
+      "retrievalHit" : true,
+      "retrievalCoverage" : true,
+      "httpStatus" : true,
+      "expectedBehavior" : true,
+      "providerProtocol" : true,
+      "answerCorrectness" : true,
+      "abstentionAccuracy" : true,
+      "citationValidity" : true,
+      "groundedness" : true,
+      "toolSelection" : true,
+      "toolArguments" : true,
+      "ticketSideEffects" : true
+    },
+    "explanations" : [ ],
+    "latencyMillis" : 20787.442285,
+    "usage" : {
+      "chatRequests" : 2,
+      "embeddingRequests" : 1,
+      "budgetDenials" : 0,
+      "reservedTokens" : 10530,
+      "reportedChatTokens" : 2354,
+      "reportedEmbeddingTokens" : 0,
+      "chatUsageReports" : 2,
+      "embeddingUsageReports" : 0,
+      "chatErrors" : 0,
+      "embeddingErrors" : 0
+    }
+  }, {
+    "id" : "refund-timing",
+    "category" : "CORRECTNESS",
+    "outcome" : "PASSED",
+    "rank" : 1,
+    "checks" : {
+      "retrievalHit" : true,
+      "retrievalCoverage" : true,
+      "httpStatus" : true,
+      "expectedBehavior" : true,
+      "providerProtocol" : true,
+      "answerCorrectness" : true,
+      "abstentionAccuracy" : true,
+      "citationValidity" : true,
+      "groundedness" : true
+    },
+    "explanations" : [ ],
+    "latencyMillis" : 3429.716071,
+    "usage" : {
+      "chatRequests" : 2,
+      "embeddingRequests" : 1,
+      "budgetDenials" : 0,
+      "reservedTokens" : 10319,
+      "reportedChatTokens" : 2279,
+      "reportedEmbeddingTokens" : 0,
+      "chatUsageReports" : 2,
+      "embeddingUsageReports" : 0,
+      "chatErrors" : 0,
+      "embeddingErrors" : 0
+    }
+  } ]
+}
